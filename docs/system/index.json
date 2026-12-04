@@ -2,8 +2,8 @@
   "generated_at": "2026-12-04",
   "branch": "arena/c33af077-proton-vpn",
   "totals": {
-    "files": 4,
-    "lines": 370
+    "files": 8,
+    "lines": 813
   },
   "cards": [
     {
@@ -42,9 +42,53 @@
       "touchpoints": []
     },
     {
+      "path": "docs/research/proton-vpn-firefox-port-research.md",
+      "lines": 203,
+      "sha": "a6175fa7",
+      "role": "Multi-source research brief on Proton VPN browser proxy protocol, Firefox MV3 APIs, known issues, and architecture options.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": [
+        "https://github.com/ProtonVPN/proton-vpn-browser-extension",
+        "https://account.proton.me/api/vpn/v2/logicals",
+        "https://account.proton.me/api/vpn/v1/browser/token"
+      ]
+    },
+    {
+      "path": "docs/plans/plan.md",
+      "lines": 213,
+      "sha": "e0d46e5f",
+      "role": "Full architectural plan, 6-Rung Ladder evaluation, frozen contracts, file map, and 6 atomic slices (S1-S6).",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": []
+    },
+    {
+      "path": "docs/plans/assumptions.md",
+      "lines": 11,
+      "sha": "e66639c2",
+      "role": "Recorded architectural assumptions for the Firefox-native Proton VPN port.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": []
+    },
+    {
+      "path": "docs/plans/build-ledger.md",
+      "lines": 14,
+      "sha": "3683a452",
+      "role": "Milestone execution ledger tracking M0 and Slices S1-S6.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": []
+    },
+    {
       "path": "docs/handoff/handoff.md",
-      "lines": 30,
-      "sha": "47a8875f",
+      "lines": 32,
+      "sha": "8d142b73",
       "role": "Six-section session handoff ledger tracking state and next steps.",
       "exports": [],
       "imports_from": [],
