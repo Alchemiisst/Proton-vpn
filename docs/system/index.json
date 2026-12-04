@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-04T14:49:36Z",
+  "generated_at": "2026-12-04T14:55:57Z",
   "repo": "Alchemiisst/Proton-vpn",
-  "file_count": 63,
-  "total_lines": 14013,
+  "file_count": 66,
+  "total_lines": 14520,
   "files": [
     {
       "path": ".gitignore",
@@ -16,7 +16,7 @@
     },
     {
       "path": "README.md",
-      "lines": 72,
+      "lines": 77,
       "binary": false
     },
     {
@@ -77,6 +77,11 @@
     {
       "path": "docs/design/DESIGN.md",
       "lines": 91,
+      "binary": false
+    },
+    {
+      "path": "docs/guides/firefox-nightly-install.md",
+      "lines": 93,
       "binary": false
     },
     {
@@ -155,6 +160,11 @@
       "binary": false
     },
     {
+      "path": "releases/proton-vpn-firefox-1.0.0.xpi",
+      "lines": 0,
+      "binary": true
+    },
+    {
       "path": "scripts/build-extension.mjs",
       "lines": 66,
       "binary": false
@@ -191,12 +201,12 @@
     },
     {
       "path": "src/background/serverService.ts",
-      "lines": 121,
+      "lines": 157,
       "binary": false
     },
     {
       "path": "src/background/stateMachine.ts",
-      "lines": 541,
+      "lines": 615,
       "binary": false
     },
     {
@@ -211,7 +221,12 @@
     },
     {
       "path": "src/shared/browserApi.ts",
-      "lines": 521,
+      "lines": 316,
+      "binary": false
+    },
+    {
+      "path": "src/shared/publicCatalog.ts",
+      "lines": 282,
       "binary": false
     },
     {
@@ -231,7 +246,7 @@
     },
     {
       "path": "src/shared/types.ts",
-      "lines": 167,
+      "lines": 172,
       "binary": false
     },
     {
@@ -276,7 +291,7 @@
     },
     {
       "path": "src/ui/popup/PopupApp.tsx",
-      "lines": 1161,
+      "lines": 1328,
       "binary": false
     },
     {
@@ -286,7 +301,7 @@
     },
     {
       "path": "src/ui/preview/PreviewApp.tsx",
-      "lines": 339,
+      "lines": 356,
       "binary": false
     },
     {
@@ -316,7 +331,7 @@
     },
     {
       "path": "tests/stateMachine.test.ts",
-      "lines": 93,
+      "lines": 126,
       "binary": false
     }
   ]

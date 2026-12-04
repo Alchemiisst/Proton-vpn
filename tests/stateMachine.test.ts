@@ -90,4 +90,37 @@ describe('VpnStateMachine lifecycle & fail-closed Kill Switch', () => {
     expect(off.status).toBe('disconnected');
     expect(off.wasProtectedBeforeError).toBe(false);
   });
+
+  it('supports Guest Mode with local privacy shield, public server explorer, and clean upgrade', async () => {
+    const badgeSpy = vi.fn(async () => undefined);
+    const mockFetch = vi.fn(async () => jsonResponse({ Error: 'Unauthorized' }, 401));
+
+    const machine = createVpnStateMachine({
+      fetchImpl: mockFetch,
+      notify: vi.fn(async () => undefined),
+      updateActionBadge: badgeSpy,
+    });
+
+    await machine.hydrate();
+    const guest = await machine.enterGuestMode();
+    expect(guest.guestMode).toBe(true);
+    expect(guest.guestShieldActive).toBe(true);
+    expect(guest.status).toBe('logged_out');
+    expect(badgeSpy).toHaveBeenLastCalledWith('logged_out', undefined, true);
+
+    // Public server explorer gracefully falls back to bundled catalog when unauthenticated API returns 401
+    const catalog = await machine.getServers();
+    expect(catalog.servers.length).toBeGreaterThan(10);
+
+    // Pausing local privacy shield updates badge & state without leaving Guest Mode
+    const paused = await machine.toggleGuestShield(false);
+    expect(paused.guestMode).toBe(true);
+    expect(paused.guestShieldActive).toBe(false);
+    expect(badgeSpy).toHaveBeenLastCalledWith('logged_out', undefined, false);
+
+    // Exiting Guest Mode resets cleanly
+    const exited = await machine.exitGuestMode();
+    expect(exited.guestMode).toBe(false);
+    expect(exited.guestShieldActive).toBe(false);
+  });
 });

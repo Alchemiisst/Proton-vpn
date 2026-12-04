@@ -1,6 +1,8 @@
 import { LOGICALS_CACHE_TTL_MS } from '../config';
+import { PUBLIC_SERVER_CATALOG } from '../shared/publicCatalog';
 import { readStored, removeStored, writeStored } from '../shared/storage';
 import type { LogicalServer } from '../shared/types';
+import { apiFetch } from './apiClient';
 import { authenticatedFetch } from './authService';
 
 const LOGICALS_CACHE_KEY = 'proton_logicals_cache';
@@ -118,4 +120,38 @@ export async function refreshServerLoads(fetchImpl?: typeof fetch): Promise<Logi
   };
   await writeStored(LOGICALS_CACHE_KEY, updated, 'local');
   return updated;
+}
+
+/**
+ * Fetches Proton's public logicals list for Guest Mode exploration,
+ * falling back cleanly to the bundled public catalog if unauthenticated
+ * API access is restricted or offline.
+ */
+export async function fetchPublicLogicalServers(
+  fetchImpl?: typeof fetch,
+): Promise<LogicalsCache> {
+  try {
+    const res = await apiFetch<LogicalsApiResponse>('vpn/v2/logicals', {
+      method: 'GET',
+      headers: { 'x-pm-response-truncation-permitted': 'true' },
+      fetchImpl,
+    });
+    if (Array.isArray(res.data?.LogicalServers) && res.data.LogicalServers.length > 0) {
+      return {
+        logicals: res.data.LogicalServers,
+        lastModified: res.headers.get('Last-Modified'),
+        statusId: res.data.StatusID ?? null,
+        cachedAt: Date.now(),
+      };
+    }
+  } catch {
+    // Fall back to bundled public catalog when unauthenticated API access is denied
+  }
+
+  return {
+    logicals: PUBLIC_SERVER_CATALOG,
+    lastModified: null,
+    statusId: null,
+    cachedAt: Date.now(),
+  };
 }

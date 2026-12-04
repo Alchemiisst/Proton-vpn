@@ -1,13 +1,13 @@
 # Codex Index — `proton-vpn-firefox`
 
-- Generated: `2026-12-04T14:49:36Z`
-- Tracked source/doc/asset files: **63** (14013 text lines)
+- Generated: `2026-12-04T14:55:57Z`
+- Tracked source/doc/asset files: **66** (14520 text lines)
 
 | Path | Lines |
 | --- | ---: |
 | `.gitignore` | 9 |
 | `AGENTS.md` | 28 |
-| `README.md` | 72 |
+| `README.md` | 77 |
 | `blocked.html` | 12 |
 | `index.html` | 12 |
 | `options.html` | 12 |
@@ -20,6 +20,7 @@
 | `assets/icon-square.png` | binary |
 | `docs/design/ASSET_STYLE.md` | 14 |
 | `docs/design/DESIGN.md` | 91 |
+| `docs/guides/firefox-nightly-install.md` | 93 |
 | `docs/handoff/handoff.md` | 25 |
 | `docs/plans/assumptions.md` | 11 |
 | `docs/plans/build-ledger.md` | 11 |
@@ -35,6 +36,7 @@
 | `public/icons/state-blocked.svg` | 5 |
 | `public/icons/state-connected.svg` | 5 |
 | `public/icons/state-idle.svg` | 6 |
+| `releases/proton-vpn-firefox-1.0.0.xpi` | binary |
 | `scripts/build-extension.mjs` | 66 |
 | `src/config.ts` | 32 |
 | `src/background/apiClient.ts` | 207 |
@@ -42,15 +44,16 @@
 | `src/background/index.ts` | 131 |
 | `src/background/privacyGuard.ts` | 90 |
 | `src/background/proxyEngine.ts` | 240 |
-| `src/background/serverService.ts` | 121 |
-| `src/background/stateMachine.ts` | 541 |
+| `src/background/serverService.ts` | 157 |
+| `src/background/stateMachine.ts` | 615 |
 | `src/background/tokenService.ts` | 121 |
 | `src/content/authRelay.ts` | 70 |
-| `src/shared/browserApi.ts` | 521 |
+| `src/shared/browserApi.ts` | 316 |
+| `src/shared/publicCatalog.ts` | 282 |
 | `src/shared/serverScore.ts` | 230 |
 | `src/shared/splitTunnel.ts` | 209 |
 | `src/shared/storage.ts` | 78 |
-| `src/shared/types.ts` | 167 |
+| `src/shared/types.ts` | 172 |
 | `src/ui/styles.css` | 225 |
 | `src/ui/blocked/BlockedApp.tsx` | 170 |
 | `src/ui/blocked/main.tsx` | 10 |
@@ -59,12 +62,12 @@
 | `src/ui/components/ScallopShield.tsx` | 86 |
 | `src/ui/options/OptionsApp.tsx` | 486 |
 | `src/ui/options/main.tsx` | 10 |
-| `src/ui/popup/PopupApp.tsx` | 1161 |
+| `src/ui/popup/PopupApp.tsx` | 1328 |
 | `src/ui/popup/main.tsx` | 10 |
-| `src/ui/preview/PreviewApp.tsx` | 339 |
+| `src/ui/preview/PreviewApp.tsx` | 356 |
 | `src/ui/preview/main.tsx` | 10 |
 | `tests/authService.test.ts` | 97 |
 | `tests/proxyEngine.test.ts` | 140 |
 | `tests/serverScore.test.ts` | 120 |
 | `tests/splitTunnel.test.ts` | 84 |
-| `tests/stateMachine.test.ts` | 93 |
+| `tests/stateMachine.test.ts` | 126 |

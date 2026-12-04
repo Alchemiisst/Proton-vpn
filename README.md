@@ -7,6 +7,7 @@ A complete, Firefox-native Manifest V3 Proton VPN browser extension built from s
 ## Highlights
 
 - **Zero-Password Proton Session Fork Auth**: Signs in via `https://account.proton.me/authorize` with cryptographic CSRF state and a dedicated `document_start` content relay (`src/content/authRelay.ts`). Supports 2FA, hardware security keys, and Proton Free / Plus plans.
+- **Guest Mode (No Account Required)**: Instant **Local Privacy Shield** activating Firefox WebRTC (`disable_non_proxied_udp`) and speculative prefetch blocking, Split Tunneling rule management, Firefox DoH hardening checklist, and browsable Proton server explorer — with seamless one-click upgrade to a Free or Plus Proton account when you want encrypted IP-masking VPN tunneling.
 - **Native Firefox `proxy.onRequest` Tunneling**: Routes HTTP/HTTPS/WS traffic over TLS HTTPS proxies (`4443 + Label`, or `443` for Secure Core) using Firefox's `ProxyInfo.proxyAuthorizationHeader` directly on `CONNECT`.
 - **Fixes Official Firefox HTTPS-Only Mode Bug**: Eliminates the broken plaintext `HEAD http://<host>/vpn/v1/browser/token` credential-warming nudge (`ProtonVPN/proton-vpn-browser-extension#25`) while keeping a loop-capped `webRequest.onAuthRequired` fallback (`max 3 retries/requestId`).
 - **Fail-Closed Kill Switch**: On unexpected token/network drops or wake-from-sleep timeouts (`20s` `AbortSignal.timeout`), locks traffic onto RFC 863 discard (`127.0.0.1:9`) and renders a safe recovery interstitial (`blocked.html`) instead of leaking your real IP.
@@ -31,6 +32,10 @@ npm run dev
 Opens the live Material 3 Expressive workbench on `http://localhost:5173` to test Desktop Popup, Firefox Android, Options, Split Tunneling, Kill Switch interstitial, Free vs. Plus views, and a live `proxy.onRequest` URL evaluator.
 
 ## Install in Firefox
+
+Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.0.xpi`**
+
+- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See the full step-by-step guide in [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.0.xpi` from file).
 
 ### Desktop Firefox (Temporary Load for Testing)
 1. Run `npm run pack:firefox`.

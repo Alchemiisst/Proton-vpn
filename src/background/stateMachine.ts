@@ -27,6 +27,7 @@ import {
 import {
   clearLogicalsCache,
   fetchLogicalServers,
+  fetchPublicLogicalServers,
   readCachedLogicals,
   refreshServerLoads,
 } from './serverService';
@@ -42,6 +43,8 @@ const MAX_RECENTS = 6;
 
 interface PersistedState {
   status: VpnStatus;
+  guestMode: boolean;
+  guestShieldActive: boolean;
   activeTarget: ProxyTarget | null;
   lastTarget: ProxyTarget | null;
   connectedSince: number | null;
@@ -55,7 +58,7 @@ export interface StateMachineDeps {
   fetchImpl?: typeof fetch;
   openTab?: (url: string) => Promise<void>;
   notify?: (title: string, message: string) => Promise<void>;
-  updateActionBadge?: (status: VpnStatus, countryCode?: string) => Promise<void>;
+  updateActionBadge?: (status: VpnStatus, countryCode?: string, guestShield?: boolean) => Promise<void>;
 }
 
 function getBrowser(): typeof browser | undefined {
@@ -84,7 +87,11 @@ async function defaultNotify(title: string, message: string): Promise<void> {
   }
 }
 
-async function defaultUpdateActionBadge(status: VpnStatus, countryCode?: string): Promise<void> {
+async function defaultUpdateActionBadge(
+  status: VpnStatus,
+  countryCode?: string,
+  guestShield = false,
+): Promise<void> {
   const b = getBrowser();
   if (!b?.action) return;
 
@@ -103,6 +110,11 @@ async function defaultUpdateActionBadge(status: VpnStatus, countryCode?: string)
       await b.action.setBadgeText({ text: '...' });
       await b.action.setBadgeBackgroundColor({ color: '#4930B8' });
       await b.action.setBadgeTextColor?.({ color: '#EFEAFF' });
+      await b.action.setIcon({ path: 'icons/state-idle.svg' });
+    } else if (guestShield) {
+      await b.action.setBadgeText({ text: 'GST' });
+      await b.action.setBadgeBackgroundColor({ color: '#322D48' });
+      await b.action.setBadgeTextColor?.({ color: '#E5E0FA' });
       await b.action.setIcon({ path: 'icons/state-idle.svg' });
     } else {
       await b.action.setBadgeText({ text: '' });
@@ -132,6 +144,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
   let session: ProtonSession | null = null;
   let status: VpnStatus = 'logged_out';
+  let guestMode = false;
+  let guestShieldActive = false;
   let activeTarget: ProxyTarget | null = null;
   let lastTarget: ProxyTarget | null = null;
   let connectedSince: number | null = null;
@@ -144,6 +158,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   async function persist(): Promise<void> {
     const payload: PersistedState = {
       status,
+      guestMode,
+      guestShieldActive,
       activeTarget,
       lastTarget,
       connectedSince,
@@ -167,6 +183,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
             maxTier: session.maxTier,
           }
         : null,
+      guestMode,
+      guestShieldActive,
       activeTarget,
       lastTarget,
       lastError,
@@ -188,8 +206,9 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   }
 
   async function syncVisuals(): Promise<void> {
-    await updateActionBadge(status, activeTarget?.exitCountry);
-    await applyPrivacyProtections(status === 'connected', settings);
+    const privacyActive = status === 'connected' || (!session && guestMode && guestShieldActive);
+    await updateActionBadge(status, activeTarget?.exitCountry, !session && guestMode && guestShieldActive);
+    await applyPrivacyProtections(privacyActive, settings);
     const b = getBrowser();
     if (b?.runtime?.sendMessage) {
       b.runtime.sendMessage({ type: 'STATE_UPDATED', state: getPublicState() }).catch(() => undefined);
@@ -222,15 +241,21 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
     if (!session) {
       status = 'logged_out';
+      guestMode = Boolean(storedState?.guestMode);
+      guestShieldActive = Boolean(storedState?.guestMode && storedState?.guestShieldActive);
       activeTarget = null;
       connectedSince = null;
       wasProtectedBeforeError = false;
       lastError = null;
     } else if (storedState?.status === 'kill_switch') {
+      guestMode = false;
+      guestShieldActive = false;
       status = 'kill_switch';
       activeTarget = null;
       lastError = storedState.lastError ?? 'Kill Switch active: browser traffic is blocked.';
     } else if (storedState?.status === 'connected' && storedState.activeTarget) {
+      guestMode = false;
+      guestShieldActive = false;
       status = 'connected';
       activeTarget = storedState.activeTarget;
       connectedSince = storedState.connectedSince ?? Date.now();
@@ -241,6 +266,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         handleConnectionError(err),
       );
     } else {
+      guestMode = false;
+      guestShieldActive = false;
       status = 'disconnected';
       activeTarget = null;
       connectedSince = null;
@@ -387,6 +414,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     const base = token ? { token } : {};
     try {
       session = await consumeFork(payload, deps.fetchImpl);
+      guestMode = false;
+      guestShieldActive = false;
       status = 'disconnected';
       lastError = null;
       wasProtectedBeforeError = false;
@@ -420,6 +449,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     await clearProxyCredentials();
     await clearLogicalsCache();
     session = null;
+    guestMode = false;
+    guestShieldActive = false;
     activeTarget = null;
     lastTarget = null;
     connectedSince = null;
@@ -428,6 +459,36 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     recentLogicalIds = [];
     status = 'logged_out';
 
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function enterGuestMode(): Promise<VpnPublicState> {
+    guestMode = true;
+    guestShieldActive = true;
+    status = 'logged_out';
+    activeTarget = null;
+    connectedSince = null;
+    lastError = null;
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function exitGuestMode(): Promise<VpnPublicState> {
+    guestMode = false;
+    guestShieldActive = false;
+    status = 'logged_out';
+    lastError = null;
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function toggleGuestShield(enabled: boolean): Promise<VpnPublicState> {
+    if (!guestMode) return getPublicState();
+    guestShieldActive = enabled;
     await persist();
     await syncVisuals();
     return getPublicState();
@@ -456,6 +517,10 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
   async function getServers(forceRefresh = false): Promise<{ servers: LogicalServer[]; cachedAt: number }> {
     if (!session) {
+      if (guestMode) {
+        const publicCache = await fetchPublicLogicalServers(deps.fetchImpl);
+        return { servers: publicCache.logicals, cachedAt: publicCache.cachedAt };
+      }
       return { servers: [], cachedAt: 0 };
     }
     const cache = await fetchLogicalServers({ forceRefresh, fetchImpl: deps.fetchImpl });
@@ -493,6 +558,12 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         return startSignIn();
       case 'SIGN_OUT':
         return signOut();
+      case 'ENTER_GUEST_MODE':
+        return enterGuestMode();
+      case 'EXIT_GUEST_MODE':
+        return exitGuestMode();
+      case 'TOGGLE_GUEST_SHIELD':
+        return toggleGuestShield(message.enabled);
       case 'GET_SERVERS': {
         const cached = !message.forceRefresh ? await readCachedLogicals() : null;
         if (cached && cached.logicals.length > 0 && Date.now() - cached.cachedAt < 10 * 60 * 1000) {
@@ -531,6 +602,9 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     startSignIn,
     handleForkRelay,
     signOut,
+    enterGuestMode,
+    exitGuestMode,
+    toggleGuestShield,
     updateSettings,
     getServers,
     handleConnectionError,

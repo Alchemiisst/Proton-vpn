@@ -20,6 +20,7 @@ import {
   Sliders,
   Sparkles,
   Sun,
+  UserRound,
   Wifi,
   X,
 } from 'lucide-react';
@@ -83,6 +84,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   const [expandedCountry, setExpandedCountry] = useState<string | null>(null);
   const [currentTabDomain, setCurrentTabDomain] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [guestPromptServer, setGuestPromptServer] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -100,7 +102,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       setPermissions(perms);
       setCurrentTabDomain(suggestDomainFromTabUrl(tabUrl));
 
-      if (state.session) {
+      if (state.session || state.guestMode) {
         await loadServers(false);
       }
     }
@@ -109,6 +111,9 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
     const unsub = subscribeStateUpdates((next) => {
       setVpnState(next);
       applyThemeAttribute(next.settings.theme);
+      if (next.session || next.guestMode) {
+        setGuestPromptServer(null);
+      }
     });
 
     return () => {
@@ -116,6 +121,12 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    if ((vpnState?.session || vpnState?.guestMode) && servers.length === 0 && !serversLoading) {
+      void loadServers(false);
+    }
+  }, [vpnState?.session, vpnState?.guestMode]);
 
   useEffect(() => {
     if (vpnState?.status !== 'connected') return;
@@ -176,6 +187,28 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
     const next = await sendRuntimeMessage<VpnPublicState>({ type: 'SIGN_OUT' });
     setVpnState(next);
     setServers([]);
+    setGuestPromptServer(null);
+  }
+
+  async function handleEnterGuestMode() {
+    const next = await sendRuntimeMessage<VpnPublicState>({ type: 'ENTER_GUEST_MODE' });
+    setVpnState(next);
+    await loadServers(false);
+  }
+
+  async function handleExitGuestMode() {
+    const next = await sendRuntimeMessage<VpnPublicState>({ type: 'EXIT_GUEST_MODE' });
+    setVpnState(next);
+    setServers([]);
+    setGuestPromptServer(null);
+  }
+
+  async function handleToggleGuestShield(enabled: boolean) {
+    const next = await sendRuntimeMessage<VpnPublicState>({
+      type: 'TOGGLE_GUEST_SHIELD',
+      enabled,
+    });
+    setVpnState(next);
   }
 
   async function patchSettings(patch: Partial<ExtensionSettings>) {
@@ -212,7 +245,8 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
     });
   }
 
-  const maxTier = vpnState?.session?.maxTier ?? 0;
+  const isGuest = Boolean(!vpnState?.session && vpnState?.guestMode);
+  const maxTier = isGuest ? 2 : (vpnState?.session?.maxTier ?? 0);
   const secureCoreActive = Boolean(vpnState?.settings.secureCore && maxTier >= 2);
 
   const filteredServers = useMemo(() => {
@@ -264,8 +298,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       vpnState.settings.splitTunnel.rules.some((r) => r.domain === currentTabDomain),
   );
 
-  const heroTitle =
-    vpnState.status === 'connected'
+  const heroTitle = isGuest
+    ? vpnState.guestShieldActive
+      ? 'Local Shield Active'
+      : 'Guest Mode'
+    : vpnState.status === 'connected'
       ? 'Protected'
       : vpnState.status === 'connecting'
         ? 'Connecting...'
@@ -275,8 +312,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             ? 'Connection issue'
             : 'Not protected';
 
-  const heroSubtitle =
-    vpnState.status === 'connected' && vpnState.activeTarget
+  const heroSubtitle = isGuest
+    ? vpnState.guestShieldActive
+      ? 'WebRTC & DNS prefetch leak guards are active in Firefox. Sign in with a free or Plus Proton account to route traffic through encrypted VPN servers.'
+      : 'Local privacy shield is paused. Turn it on for browser leak protection, or sign in for full VPN tunneling.'
+    : vpnState.status === 'connected' && vpnState.activeTarget
       ? `${getCountryName(vpnState.activeTarget.exitCountry)}${vpnState.activeTarget.city ? `, ${vpnState.activeTarget.city}` : ''} · ${vpnState.activeTarget.name}`
       : vpnState.status === 'kill_switch'
         ? 'Kill Switch is holding all browser traffic to prevent IP leaks.'
@@ -308,7 +348,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               className="truncate text-[11px] font-medium"
               style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
             >
-              {vpnState.session ? vpnState.session.planName || 'Firefox Port' : 'Firefox MV3 Port'}
+              {vpnState.session
+                ? vpnState.session.planName || 'Firefox Port'
+                : isGuest
+                  ? 'Guest Mode · Local Shield'
+                  : 'Firefox MV3 Port'}
             </p>
           </div>
         </div>
@@ -327,7 +371,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             {isDark ? <Sun size={17} /> : <Moon size={17} />}
           </button>
 
-          {vpnState.session && (
+          {(vpnState.session || isGuest) && (
             <>
               <button
                 type="button"
@@ -343,8 +387,8 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               </button>
               <button
                 type="button"
-                aria-label="Sign out"
-                onClick={handleSignOut}
+                aria-label={isGuest ? 'Exit Guest Mode' : 'Sign out'}
+                onClick={isGuest ? handleExitGuestMode : handleSignOut}
                 className="m3e-interactive flex h-9 w-9 items-center justify-center rounded-full"
                 style={{
                   backgroundColor: 'var(--md-sys-color-surface-container-high)',
@@ -359,7 +403,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       </header>
 
       {/* Signed-Out Expressive Welcome View */}
-      {!vpnState.session ? (
+      {!vpnState.session && !isGuest ? (
         <main className="flex flex-1 flex-col justify-between gap-5 px-4 pb-5 pt-2">
           <section
             className="flex flex-col items-center gap-4 rounded-[28px] p-6 text-center"
@@ -369,24 +413,39 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             <div className="space-y-1.5">
               <h2 className="text-xl font-bold tracking-tight">Private Firefox Browsing</h2>
               <p className="text-sm" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                Sign in securely via Proton Account. Your password never touches this extension,
-                and 2FA or hardware keys work natively.
+                Sign in securely via Proton Account for encrypted VPN tunneling, or start in Guest
+                Mode for instant WebRTC and prefetch leak protection.
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={handleSignIn}
-              className="m3e-interactive m3e-hero-cta mt-1 flex min-h-12 w-full items-center justify-center gap-2 px-6 py-3 text-sm font-semibold disabled:opacity-60"
-              style={{
-                backgroundColor: 'var(--md-sys-color-primary)',
-                color: 'var(--md-sys-color-on-primary)',
-              }}
-            >
-              <span>{signingIn ? 'Opening Proton Account...' : 'Sign in with Proton'}</span>
-              <ArrowRight size={17} />
-            </button>
+            <div className="mt-1 flex w-full flex-col gap-2">
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={handleSignIn}
+                className="m3e-interactive m3e-hero-cta flex min-h-12 w-full items-center justify-center gap-2 px-6 py-3 text-sm font-semibold disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-primary)',
+                  color: 'var(--md-sys-color-on-primary)',
+                }}
+              >
+                <span>{signingIn ? 'Opening Proton Account...' : 'Sign in with Proton'}</span>
+                <ArrowRight size={17} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleEnterGuestMode}
+                className="m3e-interactive flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-secondary-container)',
+                  color: 'var(--md-sys-color-on-secondary-container)',
+                }}
+              >
+                <UserRound size={16} />
+                <span>Continue as Guest</span>
+              </button>
+            </div>
           </section>
 
           <section className="flex flex-col gap-0.5" aria-label="Firefox Port Highlights">
@@ -481,22 +540,40 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             }}
           >
             <div className="flex items-center gap-3.5">
-              <ScallopShield status={vpnState.status} size={68} />
+              <ScallopShield
+                status={isGuest ? (vpnState.guestShieldActive ? 'connected' : 'disconnected') : vpnState.status}
+                size={68}
+              />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2
                     className="truncate text-lg font-bold tracking-tight"
                     style={{
                       color:
-                        vpnState.status === 'connected'
-                          ? 'var(--md-sys-color-tertiary)'
-                          : vpnState.status === 'kill_switch'
-                            ? 'var(--md-sys-color-on-error-container)'
-                            : 'var(--md-sys-color-on-surface)',
+                        isGuest
+                          ? vpnState.guestShieldActive
+                            ? 'var(--md-sys-color-tertiary)'
+                            : 'var(--md-sys-color-on-surface)'
+                          : vpnState.status === 'connected'
+                            ? 'var(--md-sys-color-tertiary)'
+                            : vpnState.status === 'kill_switch'
+                              ? 'var(--md-sys-color-on-error-container)'
+                              : 'var(--md-sys-color-on-surface)',
                     }}
                   >
                     {heroTitle}
                   </h2>
+                  {isGuest && (
+                    <span
+                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                      style={{
+                        backgroundColor: 'var(--md-sys-color-secondary-container)',
+                        color: 'var(--md-sys-color-on-secondary-container)',
+                      }}
+                    >
+                      No VPN Tunnel
+                    </span>
+                  )}
                   {vpnState.status === 'connected' && (
                     <span
                       className="font-mono-num shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
@@ -558,8 +635,36 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             </div>
 
             {/* Primary Shape-Morphing CTA Row */}
-            <div className="mt-4 flex items-center gap-2">
-              {vpnState.status === 'connected' ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {isGuest ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={handleSignIn}
+                    data-morphed="false"
+                    className="m3e-interactive m3e-hero-cta flex min-h-11 flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold disabled:opacity-65"
+                    style={{
+                      backgroundColor: 'var(--md-sys-color-primary)',
+                      color: 'var(--md-sys-color-on-primary)',
+                    }}
+                  >
+                    <span>{signingIn ? 'Opening Proton...' : 'Sign in for VPN Tunnel'}</span>
+                    <ArrowRight size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleGuestShield(!vpnState.guestShieldActive)}
+                    className="m3e-interactive flex min-h-11 items-center justify-center rounded-2xl px-3.5 py-2.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--md-sys-color-surface-container-highest)',
+                      color: 'var(--md-sys-color-on-surface)',
+                    }}
+                  >
+                    {vpnState.guestShieldActive ? 'Pause Shield' : 'Enable Shield'}
+                  </button>
+                </>
+              ) : vpnState.status === 'connected' ? (
                 <button
                   type="button"
                   onClick={handleDisconnect}
@@ -624,6 +729,46 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
           {/* TAB 1: COUNTRIES & SERVERS */}
           {activeTab === 'countries' ? (
             <section className="flex flex-1 flex-col gap-3" aria-label="Server directory">
+              {isGuest && guestPromptServer && (
+                <div
+                  role="status"
+                  className="flex flex-col gap-2 rounded-2xl p-3.5 text-xs"
+                  style={{
+                    backgroundColor: 'var(--md-sys-color-primary-container)',
+                    color: 'var(--md-sys-color-on-primary-container)',
+                  }}
+                >
+                  <p className="font-semibold">
+                    Sign in to connect to {guestPromptServer}
+                  </p>
+                  <p className="opacity-90">
+                    Proton&apos;s browser proxy API requires a free or paid Proton session to mint
+                    encrypted tunnel credentials. Your Split Tunneling and privacy settings stay
+                    saved.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSignIn}
+                      className="m3e-interactive rounded-full px-3.5 py-1.5 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--md-sys-color-primary)',
+                        color: 'var(--md-sys-color-on-primary)',
+                      }}
+                    >
+                      Sign in with Proton
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGuestPromptServer(null)}
+                      className="m3e-interactive rounded-full px-3 py-1.5 text-xs font-semibold opacity-85"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Expressive Search Bar */}
               <div className="relative flex items-center">
                 <label htmlFor="server-search" className="sr-only">
@@ -856,8 +1001,18 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                           ) : (
                             <button
                               type="button"
-                              aria-label={`Connect to ${group.countryName}`}
-                              onClick={() => handleConnect({ country: group.countryCode })}
+                              aria-label={
+                                isGuest
+                                  ? `Sign in to connect to ${group.countryName}`
+                                  : `Connect to ${group.countryName}`
+                              }
+                              onClick={() => {
+                                if (isGuest) {
+                                  setGuestPromptServer(group.countryName);
+                                } else {
+                                  void handleConnect({ country: group.countryCode });
+                                }
+                              }}
                               className="m3e-interactive min-h-8 rounded-full px-3 py-1 text-xs font-semibold"
                               style={{
                                 backgroundColor: isCountryActive
@@ -868,7 +1023,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                                   : 'var(--md-sys-color-on-primary-container)',
                               }}
                             >
-                              {isCountryActive ? 'Active' : 'Connect'}
+                              {isCountryActive ? 'Active' : isGuest ? 'Explore' : 'Connect'}
                             </button>
                           )}
 
@@ -941,8 +1096,14 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                                     </div>
                                     <button
                                       type="button"
-                                      disabled={locked}
-                                      onClick={() => handleConnect({ logicalId: logical.ID })}
+                                      disabled={!isGuest && locked}
+                                      onClick={() => {
+                                        if (isGuest) {
+                                          setGuestPromptServer(`${logical.Name}${logical.City ? ` (${logical.City})` : ''}`);
+                                        } else {
+                                          void handleConnect({ logicalId: logical.ID });
+                                        }
+                                      }}
                                       className="m3e-interactive min-h-8 shrink-0 rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-45"
                                       style={{
                                         backgroundColor: active
@@ -953,7 +1114,13 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                                           : 'var(--md-sys-color-on-surface)',
                                       }}
                                     >
-                                      {locked ? 'Plus' : active ? 'Connected' : 'Use'}
+                                      {!isGuest && locked
+                                        ? 'Plus'
+                                        : active
+                                          ? 'Connected'
+                                          : isGuest
+                                            ? 'Sign in'
+                                            : 'Use'}
                                     </button>
                                   </div>
                                 );

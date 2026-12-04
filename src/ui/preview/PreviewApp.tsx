@@ -12,6 +12,7 @@ import {
   applyThemeAttribute,
   sendRuntimeMessage,
   setPreviewAccountTier,
+  setPreviewGuestMode,
   subscribeStateUpdates,
 } from '../../shared/browserApi';
 import { isPrivateOrLocalHost, isProtonApiUrl, shouldBypassProxy } from '../../shared/splitTunnel';
@@ -114,13 +115,13 @@ export function PreviewApp() {
             </div>
           </div>
 
-          {/* Account Tier Switcher for Testing Free vs Plus UX */}
+          {/* Account Mode Switcher for Testing Plus, Free, and Guest Mode UX */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-              Preview Plan:
+              Preview Mode:
             </span>
             {([2, 0] as const).map((tier) => {
-              const active = vpnState?.session?.maxTier === tier;
+              const active = !vpnState?.guestMode && vpnState?.session?.maxTier === tier;
               return (
                 <button
                   key={tier}
@@ -141,6 +142,22 @@ export function PreviewApp() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setPreviewGuestMode()}
+              className="m3e-interactive m3e-chip min-h-8 px-3 py-1 text-xs font-semibold"
+              data-selected={vpnState?.guestMode ? 'true' : 'false'}
+              style={{
+                backgroundColor: vpnState?.guestMode
+                  ? 'var(--md-sys-color-tertiary-container)'
+                  : 'var(--md-sys-color-surface-container-highest)',
+                color: vpnState?.guestMode
+                  ? 'var(--md-sys-color-on-tertiary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+              }}
+            >
+              Guest Mode
+            </button>
           </div>
         </header>
 

@@ -1,8 +1,8 @@
-import { pickFastestTarget, toProxyTarget, VPN_FEATURE } from './serverScore';
+import { PUBLIC_SERVER_CATALOG } from './publicCatalog';
+import { pickFastestTarget, toProxyTarget } from './serverScore';
 import {
   DEFAULT_SETTINGS,
   type ExtensionSettings,
-  type LogicalServer,
   type PermissionStatus,
   type RuntimeMessage,
   type VpnPublicState,
@@ -12,266 +12,6 @@ export function isFirefoxExtensionRuntime(): boolean {
   const b = (globalThis as { browser?: typeof browser }).browser;
   return Boolean(b?.runtime?.id);
 }
-
-// Realistic Proton VPN logical catalog for the interactive web preview harness
-export const PREVIEW_LOGICALS: LogicalServer[] = [
-  {
-    ID: 'ch-zurich-14',
-    Name: 'CH#14',
-    EntryCountry: 'CH',
-    ExitCountry: 'CH',
-    Domain: 'node-ch-14.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P | VPN_FEATURE.IPV6,
-    City: 'Zurich',
-    Score: 0.72,
-    Load: 19,
-    Status: 1,
-    Servers: [
-      { ID: 's-ch14', EntryIP: '185.159.157.10', ExitIP: '185.159.157.14', Domain: 'node-ch-14.protonvpn.net', Status: 1, Label: '2' },
-    ],
-  },
-  {
-    ID: 'ch-geneva-21',
-    Name: 'CH#21',
-    EntryCountry: 'CH',
-    ExitCountry: 'CH',
-    Domain: 'node-ch-21.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.IPV6,
-    City: 'Geneva',
-    Score: 0.89,
-    Load: 28,
-    Status: 1,
-    Servers: [
-      { ID: 's-ch21', EntryIP: '185.159.157.20', ExitIP: '185.159.157.21', Domain: 'node-ch-21.protonvpn.net', Status: 1, Label: '4' },
-    ],
-  },
-  {
-    ID: 'nl-free-12',
-    Name: 'NL-FREE#12',
-    EntryCountry: 'NL',
-    ExitCountry: 'NL',
-    Domain: 'node-nl-12.protonvpn.net',
-    Tier: 0,
-    Features: VPN_FEATURE.IPV6,
-    City: 'Amsterdam',
-    Score: 1.04,
-    Load: 34,
-    Status: 1,
-    Servers: [
-      { ID: 's-nl12', EntryIP: '149.102.226.10', ExitIP: '149.102.226.12', Domain: 'node-nl-12.protonvpn.net', Status: 1, Label: '1' },
-    ],
-  },
-  {
-    ID: 'nl-plus-88',
-    Name: 'NL#88',
-    EntryCountry: 'NL',
-    ExitCountry: 'NL',
-    Domain: 'node-nl-88.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P | VPN_FEATURE.IPV6,
-    City: 'Amsterdam',
-    Score: 0.81,
-    Load: 22,
-    Status: 1,
-    Servers: [
-      { ID: 's-nl88', EntryIP: '149.102.226.80', ExitIP: '149.102.226.88', Domain: 'node-nl-88.protonvpn.net', Status: 1, Label: '6' },
-    ],
-  },
-  {
-    ID: 'us-free-07',
-    Name: 'US-FREE#7',
-    EntryCountry: 'US',
-    ExitCountry: 'US',
-    Domain: 'node-us-07.protonvpn.net',
-    Tier: 0,
-    Features: VPN_FEATURE.IPV6,
-    City: 'New York',
-    Score: 1.25,
-    Load: 48,
-    Status: 1,
-    Servers: [
-      { ID: 's-us07', EntryIP: '146.70.118.1', ExitIP: '146.70.118.7', Domain: 'node-us-07.protonvpn.net', Status: 1, Label: '0' },
-    ],
-  },
-  {
-    ID: 'us-ny-42',
-    Name: 'US-NY#42',
-    EntryCountry: 'US',
-    ExitCountry: 'US',
-    Domain: 'node-us-ny-42.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P,
-    City: 'New York',
-    Score: 0.94,
-    Load: 31,
-    Status: 1,
-    Servers: [
-      { ID: 's-usny42', EntryIP: '146.70.118.40', ExitIP: '146.70.118.42', Domain: 'node-us-ny-42.protonvpn.net', Status: 1, Label: '5' },
-    ],
-  },
-  {
-    ID: 'us-ca-19',
-    Name: 'US-CA#19',
-    EntryCountry: 'US',
-    ExitCountry: 'US',
-    Domain: 'node-us-ca-19.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING,
-    City: 'San Jose',
-    Score: 1.12,
-    Load: 37,
-    Status: 1,
-    Servers: [
-      { ID: 's-usca19', EntryIP: '146.70.120.11', ExitIP: '146.70.120.19', Domain: 'node-us-ca-19.protonvpn.net', Status: 1, Label: '3' },
-    ],
-  },
-  {
-    ID: 'jp-free-03',
-    Name: 'JP-FREE#3',
-    EntryCountry: 'JP',
-    ExitCountry: 'JP',
-    Domain: 'node-jp-03.protonvpn.net',
-    Tier: 0,
-    Features: VPN_FEATURE.IPV6,
-    City: 'Tokyo',
-    Score: 1.31,
-    Load: 44,
-    Status: 1,
-    Servers: [
-      { ID: 's-jp03', EntryIP: '138.199.21.1', ExitIP: '138.199.21.3', Domain: 'node-jp-03.protonvpn.net', Status: 1, Label: '2' },
-    ],
-  },
-  {
-    ID: 'jp-tokyo-51',
-    Name: 'JP#51',
-    EntryCountry: 'JP',
-    ExitCountry: 'JP',
-    Domain: 'node-jp-51.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P,
-    City: 'Tokyo',
-    Score: 0.98,
-    Load: 26,
-    Status: 1,
-    Servers: [
-      { ID: 's-jp51', EntryIP: '138.199.21.50', ExitIP: '138.199.21.51', Domain: 'node-jp-51.protonvpn.net', Status: 1, Label: '8' },
-    ],
-  },
-  {
-    ID: 'de-fra-33',
-    Name: 'DE#33',
-    EntryCountry: 'DE',
-    ExitCountry: 'DE',
-    Domain: 'node-de-33.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P | VPN_FEATURE.IPV6,
-    City: 'Frankfurt',
-    Score: 0.78,
-    Load: 21,
-    Status: 1,
-    Servers: [
-      { ID: 's-de33', EntryIP: '193.148.18.30', ExitIP: '193.148.18.33', Domain: 'node-de-33.protonvpn.net', Status: 1, Label: '1' },
-    ],
-  },
-  {
-    ID: 'gb-lon-16',
-    Name: 'UK#16',
-    EntryCountry: 'GB',
-    ExitCountry: 'GB',
-    Domain: 'node-uk-16.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P,
-    City: 'London',
-    Score: 0.91,
-    Load: 29,
-    Status: 1,
-    Servers: [
-      { ID: 's-uk16', EntryIP: '185.107.56.10', ExitIP: '185.107.56.16', Domain: 'node-uk-16.protonvpn.net', Status: 1, Label: '4' },
-    ],
-  },
-  {
-    ID: 'sg-sin-09',
-    Name: 'SG#9',
-    EntryCountry: 'SG',
-    ExitCountry: 'SG',
-    Domain: 'node-sg-09.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.STREAMING | VPN_FEATURE.P2P,
-    City: 'Singapore',
-    Score: 0.84,
-    Load: 24,
-    Status: 1,
-    Servers: [
-      { ID: 's-sg09', EntryIP: '103.214.20.1', ExitIP: '103.214.20.9', Domain: 'node-sg-09.protonvpn.net', Status: 1, Label: '0' },
-    ],
-  },
-  {
-    ID: 'ro-free-02',
-    Name: 'RO-FREE#2',
-    EntryCountry: 'RO',
-    ExitCountry: 'RO',
-    Domain: 'node-ro-02.protonvpn.net',
-    Tier: 0,
-    Features: VPN_FEATURE.IPV6,
-    City: 'Bucharest',
-    Score: 1.42,
-    Load: 51,
-    Status: 1,
-    Servers: [
-      { ID: 's-ro02', EntryIP: '185.107.57.1', ExitIP: '185.107.57.2', Domain: 'node-ro-02.protonvpn.net', Status: 1, Label: '3' },
-    ],
-  },
-  {
-    ID: 'sc-ch-us-1',
-    Name: 'CH-US#1',
-    EntryCountry: 'CH',
-    ExitCountry: 'US',
-    Domain: 'node-sc-ch-us-01.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.SECURE_CORE | VPN_FEATURE.STREAMING,
-    City: 'New York',
-    Score: 1.05,
-    Load: 23,
-    Status: 1,
-    Servers: [
-      { ID: 's-sc1', EntryIP: '185.159.157.99', ExitIP: '146.70.118.99', Domain: 'node-sc-ch-us-01.protonvpn.net', Status: 1, Label: '0' },
-    ],
-  },
-  {
-    ID: 'sc-is-de-1',
-    Name: 'IS-DE#1',
-    EntryCountry: 'IS',
-    ExitCountry: 'DE',
-    Domain: 'node-sc-is-de-01.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.SECURE_CORE | VPN_FEATURE.P2P,
-    City: 'Frankfurt',
-    Score: 1.15,
-    Load: 17,
-    Status: 1,
-    Servers: [
-      { ID: 's-sc2', EntryIP: '185.159.158.99', ExitIP: '193.148.18.99', Domain: 'node-sc-is-de-01.protonvpn.net', Status: 1, Label: '0' },
-    ],
-  },
-  {
-    ID: 'sc-se-jp-1',
-    Name: 'SE-JP#1',
-    EntryCountry: 'SE',
-    ExitCountry: 'JP',
-    Domain: 'node-sc-se-jp-01.protonvpn.net',
-    Tier: 2,
-    Features: VPN_FEATURE.SECURE_CORE | VPN_FEATURE.STREAMING,
-    City: 'Tokyo',
-    Score: 1.21,
-    Load: 20,
-    Status: 1,
-    Servers: [
-      { ID: 's-sc3', EntryIP: '185.159.159.99', ExitIP: '138.199.21.99', Domain: 'node-sc-se-jp-01.protonvpn.net', Status: 1, Label: '0' },
-    ],
-  },
-];
 
 type Listener = (state: VpnPublicState) => void;
 const previewListeners = new Set<Listener>();
@@ -284,8 +24,10 @@ let previewState: VpnPublicState = {
     planName: 'Proton VPN Plus',
     maxTier: 2,
   },
-  activeTarget: toProxyTarget(PREVIEW_LOGICALS[0]),
-  lastTarget: toProxyTarget(PREVIEW_LOGICALS[0]),
+  guestMode: false,
+  guestShieldActive: false,
+  activeTarget: toProxyTarget(PUBLIC_SERVER_CATALOG[0]),
+  lastTarget: toProxyTarget(PUBLIC_SERVER_CATALOG[0]),
   lastError: null,
   connectedSince: Date.now() - 420_000,
   credentialsExpiresAt: Date.now() + 940_000,
@@ -313,6 +55,9 @@ function emitPreviewState(): void {
 export function setPreviewAccountTier(tier: 0 | 2): void {
   previewState = {
     ...previewState,
+    guestMode: false,
+    guestShieldActive: false,
+    status: previewState.activeTarget ? 'connected' : 'disconnected',
     session: {
       uid: 'preview-session-01',
       username: tier === 2 ? 'firefox.pilot@proton.me' : 'firefox.free@proton.me',
@@ -327,6 +72,22 @@ export function setPreviewAccountTier(tier: 0 | 2): void {
   emitPreviewState();
 }
 
+export function setPreviewGuestMode(): void {
+  previewState = {
+    ...previewState,
+    status: 'logged_out',
+    session: null,
+    guestMode: true,
+    guestShieldActive: true,
+    activeTarget: null,
+    connectedSince: null,
+    credentialsExpiresAt: null,
+    wasProtectedBeforeError: false,
+    lastError: null,
+  };
+  emitPreviewState();
+}
+
 async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
   switch (message.type) {
     case 'GET_STATE':
@@ -336,6 +97,8 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
       previewState = {
         ...previewState,
         status: 'disconnected',
+        guestMode: false,
+        guestShieldActive: false,
         session: {
           uid: 'preview-session-01',
           username: 'firefox.pilot@proton.me',
@@ -352,6 +115,8 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
         ...previewState,
         status: 'logged_out',
         session: null,
+        guestMode: false,
+        guestShieldActive: false,
         activeTarget: null,
         connectedSince: null,
         credentialsExpiresAt: null,
@@ -361,8 +126,34 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
       emitPreviewState();
       return structuredClone(previewState);
     }
+    case 'ENTER_GUEST_MODE': {
+      setPreviewGuestMode();
+      return structuredClone(previewState);
+    }
+    case 'EXIT_GUEST_MODE': {
+      previewState = {
+        ...previewState,
+        status: 'logged_out',
+        session: null,
+        guestMode: false,
+        guestShieldActive: false,
+        activeTarget: null,
+        connectedSince: null,
+        lastError: null,
+      };
+      emitPreviewState();
+      return structuredClone(previewState);
+    }
+    case 'TOGGLE_GUEST_SHIELD': {
+      previewState = {
+        ...previewState,
+        guestShieldActive: previewState.guestMode ? message.enabled : false,
+      };
+      emitPreviewState();
+      return structuredClone(previewState);
+    }
     case 'GET_SERVERS':
-      return { servers: PREVIEW_LOGICALS, cachedAt: Date.now() };
+      return { servers: PUBLIC_SERVER_CATALOG, cachedAt: Date.now() };
     case 'CONNECT': {
       const currentSession = previewState.session;
       if (!currentSession) return structuredClone(previewState);
@@ -372,11 +163,11 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
 
       let target = message.logicalId
         ? toProxyTarget(
-            PREVIEW_LOGICALS.find((l) => l.ID === message.logicalId) ?? PREVIEW_LOGICALS[0],
+            PUBLIC_SERVER_CATALOG.find((l) => l.ID === message.logicalId) ?? PUBLIC_SERVER_CATALOG[0],
           )
         : null;
       if (!target) {
-        target = pickFastestTarget(PREVIEW_LOGICALS, {
+        target = pickFastestTarget(PUBLIC_SERVER_CATALOG, {
           maxTier: currentSession.maxTier,
           secureCore:
             previewState.settings.secureCore && currentSession.maxTier >= 2,
@@ -453,10 +244,14 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
     case 'SIMULATE_SLEEP_ERROR': {
       previewState = {
         ...previewState,
-        status: previewState.settings.killSwitch && previewState.wasProtectedBeforeError ? 'kill_switch' : 'error',
+        status:
+          previewState.settings.killSwitch && previewState.wasProtectedBeforeError
+            ? 'kill_switch'
+            : 'error',
         activeTarget: null,
         connectedSince: null,
-        lastError: 'Connection dropped after wake-from-sleep. Kill Switch is blocking direct traffic.',
+        lastError:
+          'Connection dropped after wake-from-sleep. Kill Switch is blocking direct traffic.',
       };
       emitPreviewState();
       return structuredClone(previewState);

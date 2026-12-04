@@ -121,6 +121,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 export interface VpnPublicState {
   status: VpnStatus;
   session: Pick<ProtonSession, 'uid' | 'username' | 'planName' | 'maxTier'> | null;
+  guestMode: boolean;
+  guestShieldActive: boolean;
   activeTarget: ProxyTarget | null;
   lastTarget: ProxyTarget | null;
   lastError: string | null;
@@ -148,6 +150,9 @@ export type RuntimeMessage =
   | { type: 'GET_STATE' }
   | { type: 'START_SIGN_IN' }
   | { type: 'SIGN_OUT' }
+  | { type: 'ENTER_GUEST_MODE' }
+  | { type: 'EXIT_GUEST_MODE' }
+  | { type: 'TOGGLE_GUEST_SHIELD'; enabled: boolean }
   | { type: 'GET_SERVERS'; forceRefresh?: boolean }
   | { type: 'CONNECT'; logicalId?: string; country?: string }
   | { type: 'DISCONNECT' }
