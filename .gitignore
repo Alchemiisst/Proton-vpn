@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-firefox/
+web-ext-artifacts/
+tmp/
+.env
+.env.local
+*.log
+.DS_Store

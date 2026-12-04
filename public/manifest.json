@@ -1,0 +1,93 @@
+{
+  "manifest_version": 3,
+  "name": "Proton VPN for Firefox",
+  "version": "1.0.0",
+  "description": "Lightweight, fail-closed Firefox-native Proton VPN browser extension with Material 3 Expressive UI.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "proton-vpn-firefox@personal.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["authenticationInfo"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Proton VPN for Firefox",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
+  "permissions": [
+    "alarms",
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback",
+    "idle",
+    "notifications",
+    "privacy",
+    "proxy",
+    "storage",
+    "tabs",
+    "webRequest",
+    "webRequestBlocking"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "netshield-ads",
+        "enabled": false,
+        "path": "rulesets/netshield-ads.json"
+      },
+      {
+        "id": "netshield-trackers",
+        "enabled": false,
+        "path": "rulesets/netshield-trackers.json"
+      },
+      {
+        "id": "netshield-malware",
+        "enabled": false,
+        "path": "rulesets/netshield-malware.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://account.proton.me/*",
+        "https://account.protonvpn.com/*"
+      ],
+      "js": ["content-auth-relay.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

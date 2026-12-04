@@ -1,0 +1,443 @@
+{
+  "generated_at": "2026-12-04T15:29:55Z",
+  "repo": "Alchemiisst/Proton-vpn",
+  "file_count": 87,
+  "total_lines": 18490,
+  "files": [
+    {
+      "path": ".gitignore",
+      "lines": 9,
+      "binary": false
+    },
+    {
+      "path": "AGENTS.md",
+      "lines": 28,
+      "binary": false
+    },
+    {
+      "path": "LICENSE",
+      "lines": 674,
+      "binary": false
+    },
+    {
+      "path": "NOTICE",
+      "lines": 43,
+      "binary": false
+    },
+    {
+      "path": "README.md",
+      "lines": 69,
+      "binary": false
+    },
+    {
+      "path": "blocked.html",
+      "lines": 13,
+      "binary": false
+    },
+    {
+      "path": "index.html",
+      "lines": 13,
+      "binary": false
+    },
+    {
+      "path": "options.html",
+      "lines": 13,
+      "binary": false
+    },
+    {
+      "path": "package-lock.json",
+      "lines": 6604,
+      "binary": false
+    },
+    {
+      "path": "package.json",
+      "lines": 43,
+      "binary": false
+    },
+    {
+      "path": "popup.html",
+      "lines": 13,
+      "binary": false
+    },
+    {
+      "path": "tsconfig.json",
+      "lines": 19,
+      "binary": false
+    },
+    {
+      "path": "vite.config.ts",
+      "lines": 31,
+      "binary": false
+    },
+    {
+      "path": "assets/icon-master.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "assets/icon-square.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "docs/LEGAL.md",
+      "lines": 32,
+      "binary": false
+    },
+    {
+      "path": "docs/NETSHIELD-SOURCES.md",
+      "lines": 28,
+      "binary": false
+    },
+    {
+      "path": "docs/design/ASSET_STYLE.md",
+      "lines": 14,
+      "binary": false
+    },
+    {
+      "path": "docs/design/DESIGN.md",
+      "lines": 91,
+      "binary": false
+    },
+    {
+      "path": "docs/guides/firefox-nightly-install.md",
+      "lines": 95,
+      "binary": false
+    },
+    {
+      "path": "docs/handoff/handoff.md",
+      "lines": 25,
+      "binary": false
+    },
+    {
+      "path": "docs/plans/assumptions.md",
+      "lines": 11,
+      "binary": false
+    },
+    {
+      "path": "docs/plans/build-ledger.md",
+      "lines": 11,
+      "binary": false
+    },
+    {
+      "path": "docs/plans/plan.md",
+      "lines": 213,
+      "binary": false
+    },
+    {
+      "path": "docs/research/proton-vpn-firefox-port-research.md",
+      "lines": 203,
+      "binary": false
+    },
+    {
+      "path": "docs/system/COMMANDS.md",
+      "lines": 311,
+      "binary": false
+    },
+    {
+      "path": "public/manifest.json",
+      "lines": 93,
+      "binary": false
+    },
+    {
+      "path": "public/theme-init.js",
+      "lines": 24,
+      "binary": false
+    },
+    {
+      "path": "public/icons/icon-128.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-16.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-32.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-48.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-96.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/state-blocked.svg",
+      "lines": 5,
+      "binary": false
+    },
+    {
+      "path": "public/icons/state-connected.svg",
+      "lines": 5,
+      "binary": false
+    },
+    {
+      "path": "public/icons/state-idle.svg",
+      "lines": 6,
+      "binary": false
+    },
+    {
+      "path": "public/rulesets/netshield-ads.json",
+      "lines": 1,
+      "binary": false
+    },
+    {
+      "path": "public/rulesets/netshield-malware.json",
+      "lines": 1,
+      "binary": false
+    },
+    {
+      "path": "public/rulesets/netshield-trackers.json",
+      "lines": 1,
+      "binary": false
+    },
+    {
+      "path": "releases/proton-vpn-firefox-1.0.0.xpi",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "scripts/build-extension.mjs",
+      "lines": 70,
+      "binary": false
+    },
+    {
+      "path": "scripts/build-netshield.d.mts",
+      "lines": 19,
+      "binary": false
+    },
+    {
+      "path": "scripts/build-netshield.mjs",
+      "lines": 317,
+      "binary": false
+    },
+    {
+      "path": "src/config.ts",
+      "lines": 32,
+      "binary": false
+    },
+    {
+      "path": "src/background/apiClient.ts",
+      "lines": 209,
+      "binary": false
+    },
+    {
+      "path": "src/background/authService.ts",
+      "lines": 342,
+      "binary": false
+    },
+    {
+      "path": "src/background/index.ts",
+      "lines": 146,
+      "binary": false
+    },
+    {
+      "path": "src/background/netshieldService.ts",
+      "lines": 83,
+      "binary": false
+    },
+    {
+      "path": "src/background/privacyGuard.ts",
+      "lines": 90,
+      "binary": false
+    },
+    {
+      "path": "src/background/proxyEngine.ts",
+      "lines": 240,
+      "binary": false
+    },
+    {
+      "path": "src/background/serverService.ts",
+      "lines": 157,
+      "binary": false
+    },
+    {
+      "path": "src/background/stateMachine.ts",
+      "lines": 741,
+      "binary": false
+    },
+    {
+      "path": "src/background/tokenService.ts",
+      "lines": 129,
+      "binary": false
+    },
+    {
+      "path": "src/content/authRelay.ts",
+      "lines": 70,
+      "binary": false
+    },
+    {
+      "path": "src/shared/browserApi.ts",
+      "lines": 376,
+      "binary": false
+    },
+    {
+      "path": "src/shared/cooldown.ts",
+      "lines": 41,
+      "binary": false
+    },
+    {
+      "path": "src/shared/dns.ts",
+      "lines": 228,
+      "binary": false
+    },
+    {
+      "path": "src/shared/profiles.ts",
+      "lines": 227,
+      "binary": false
+    },
+    {
+      "path": "src/shared/publicCatalog.ts",
+      "lines": 282,
+      "binary": false
+    },
+    {
+      "path": "src/shared/serverScore.ts",
+      "lines": 230,
+      "binary": false
+    },
+    {
+      "path": "src/shared/splitTunnel.ts",
+      "lines": 209,
+      "binary": false
+    },
+    {
+      "path": "src/shared/storage.ts",
+      "lines": 89,
+      "binary": false
+    },
+    {
+      "path": "src/shared/theme.ts",
+      "lines": 186,
+      "binary": false
+    },
+    {
+      "path": "src/shared/types.ts",
+      "lines": 210,
+      "binary": false
+    },
+    {
+      "path": "src/ui/styles.css",
+      "lines": 267,
+      "binary": false
+    },
+    {
+      "path": "src/ui/blocked/BlockedApp.tsx",
+      "lines": 170,
+      "binary": false
+    },
+    {
+      "path": "src/ui/blocked/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "src/ui/components/CountryBadge.tsx",
+      "lines": 24,
+      "binary": false
+    },
+    {
+      "path": "src/ui/components/M3ESwitch.tsx",
+      "lines": 51,
+      "binary": false
+    },
+    {
+      "path": "src/ui/components/ScallopShield.tsx",
+      "lines": 86,
+      "binary": false
+    },
+    {
+      "path": "src/ui/options/OptionsApp.tsx",
+      "lines": 1279,
+      "binary": false
+    },
+    {
+      "path": "src/ui/options/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "src/ui/popup/PopupApp.tsx",
+      "lines": 1433,
+      "binary": false
+    },
+    {
+      "path": "src/ui/popup/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "src/ui/preview/PreviewApp.tsx",
+      "lines": 356,
+      "binary": false
+    },
+    {
+      "path": "src/ui/preview/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "tests/authService.test.ts",
+      "lines": 97,
+      "binary": false
+    },
+    {
+      "path": "tests/cooldown.test.ts",
+      "lines": 141,
+      "binary": false
+    },
+    {
+      "path": "tests/dns.test.ts",
+      "lines": 60,
+      "binary": false
+    },
+    {
+      "path": "tests/netshield.test.ts",
+      "lines": 143,
+      "binary": false
+    },
+    {
+      "path": "tests/profiles.test.ts",
+      "lines": 182,
+      "binary": false
+    },
+    {
+      "path": "tests/proxyEngine.test.ts",
+      "lines": 140,
+      "binary": false
+    },
+    {
+      "path": "tests/serverScore.test.ts",
+      "lines": 120,
+      "binary": false
+    },
+    {
+      "path": "tests/splitTunnel.test.ts",
+      "lines": 84,
+      "binary": false
+    },
+    {
+      "path": "tests/stateMachine.test.ts",
+      "lines": 126,
+      "binary": false
+    },
+    {
+      "path": "tests/theme.test.ts",
+      "lines": 46,
+      "binary": false
+    },
+    {
+      "path": "tests/tokenHardening.test.ts",
+      "lines": 180,
+      "binary": false
+    }
+  ]
+}

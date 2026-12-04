@@ -1,1 +1,69 @@
-# Proton-vpn
+# Proton VPN for Firefox (MV3 Native Port)
+
+A Firefox-native Manifest V3 Proton VPN browser extension for **Desktop Firefox 140+** and **Firefox for Android 142+**, licensed under **GNU GPL v3.0 (`GPL-3.0-only`)** as a derivative of [`ProtonVPN/proton-vpn-browser-extension`](https://github.com/ProtonVPN/proton-vpn-browser-extension).
+
+> Independent derivative unaffiliated with Proton AG. See `LICENSE`, `NOTICE`, and `docs/LEGAL.md` for full license terms and third-party blocklist provenance.
+
+## Features
+
+- **Proton Session Fork Auth & Hardened Token Storage**: Zero-password sign-in via `https://account.proton.me/authorize`. `accessToken` and short-lived proxy credentials stay in memory-backed `browser.storage.session` (cleared on browser close); only `refreshToken` persists in `browser.storage.local`. On restart, hydration refreshes tokens before any proxy decision and enters `kill_switch` if refresh fails.
+- **Native Firefox `proxy.onRequest` Tunnel & Fail-Closed Kill Switch**: Routes HTTPS proxy traffic with `ProxyInfo.proxyAuthorizationHeader`, eliminates HTTPS-Only Mode breakage, enforces a 15s startup hydration barrier, and blocks traffic via `127.0.0.1:9` on drops or wake-from-sleep failures.
+- **NetShield (browser)**: Request-level blocking via Firefox `declarativeNetRequest` static rulesets (`netshield-ads`, `netshield-trackers`, `netshield-malware` — 27,000 rules total under Firefox's 30,000 ceiling) at levels `0` (off), `1` (ads), `2` (+trackers), and `3` (+malware). Proton API hosts are unconditionally excluded, and Options displays live per-session blocked counts (`onRuleMatchedDebug`) with manual reset and automatic reset on disconnect. Sources and pinned SHAs are documented in `docs/NETSHIELD-SOURCES.md`.
+- **Custom DNS (Resolver Picker & DoH Leak Test)**: Five DoH presets (`system`, `cloudflare`, `quad9`, `mullvad`, `custom`) with strict HTTPS URL validation, a live 5-second `application/dns-json` resolver test, a one-click **Copy Firefox DoH keys** action (`network.trr.mode`, `network.trr.uri`, `network.trr.custom_uri`), and a persistent `"DNS is resolved at the exit node"` indicator while connected.
+- **Connection Profiles**: Create, edit, delete (up to 20), and one-click connect named profiles bundling country/server, Secure Core, NetShield level, DNS preset, and Split Tunneling rules. Persisted under `proton_profiles_v1` with versioned JSON (`schemaVersion: 1`) export and atomic import validation.
+- **Server-Change Delay Toggle**: `ignoreServerChangeDelay` (on by default) removes the client-side cooldown timer between Free-tier switches; turning it off displays the live countdown and disables connect until expiration.
+- **AMOLED Theme & Accent Colour**: True-black `#000000` AMOLED mode alongside Dark, Light, and System themes, plus 8 accent presets and custom `#rrggbb` input with WCAG AA contrast fallback applied at `document_start` via `theme-init.js`.
+- **Guest Shield (no tunnel)**: Activates local Firefox WebRTC (`disable_non_proxied_udp`) and speculative prefetch protection without a Proton account, clearly marked by a permanent amber **`Not encrypted · IP not masked`** badge and a single **Sign in with Proton** button.
+- **Split Tunneling**: Exclude or Include modes supporting domains, subdomains, and IPv4 CIDRs, with unconditional bypass for Proton API and RFC 1918 local networks.
+
+## Quick Start
+
+```bash
+npm install
+npm run verify        # tsc --noEmit + 36 Vitest tests + Vite/esbuild build + web-ext lint
+npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.0.xpi
+```
+
+To regenerate the pinned NetShield static rulesets (committed so `npm run build` needs no network):
+
+```bash
+npm run build:netshield
+```
+
+### Interactive Preview Workbench
+
+```bash
+npm run dev
+```
+
+Serves the interactive Material 3 Expressive workbench on `http://0.0.0.0:5173`.
+
+## Install in Firefox
+
+Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.0.xpi`**
+
+- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.0.xpi` from file).
+- **Desktop Firefox (Temporary Load)**: Open `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on...** -> select `dist-firefox/manifest.json`.
+- **Release Firefox / Release Firefox for Android (AMO Unlisted Signing)**:
+
+```bash
+npx web-ext sign \
+  --source-dir dist-firefox \
+  --channel unlisted \
+  --api-key "$AMO_JWT_ISSUER" \
+  --api-secret "$AMO_JWT_SECRET"
+```
+
+## Architecture & Legal Docs
+
+| Path | Contents |
+| --- | --- |
+| `LICENSE` | Verbatim GNU GPL v3.0 license |
+| `NOTICE` | Upstream derivation and third-party blocklist attribution |
+| `docs/LEGAL.md` | Derivation chain, client-side vs. server-enforced matrix, dependency table |
+| `docs/NETSHIELD-SOURCES.md` | Pinned commit SHAs, rule counts, and ceilings for all three DNR rulesets |
+| `public/manifest.json` | Firefox MV3 manifest (`gecko >= 140.0`, `gecko_android >= 142.0`, DNR static rulesets) |
+| `src/shared/` | Pure domain modules (`splitTunnel`, `serverScore`, `dns`, `profiles`, `theme`, `cooldown`, `storage`, `types`) |
+| `src/background/` | Event Page (`apiClient`, `authService`, `tokenService`, `serverService`, `netshieldService`, `privacyGuard`, `proxyEngine`, `stateMachine`) |
+| `src/ui/` | Material 3 Expressive React 19 + Tailwind CSS v4 surfaces (`popup`, `options`, `blocked`, `preview`) |
+| `tests/` | 11 Vitest suites (36 tests) covering proxy routing, auth, token hardening, NetShield, DNS, profiles, cooldown, and theme contrast |
