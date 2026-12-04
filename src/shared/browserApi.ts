@@ -1,6 +1,9 @@
+import { getRemainingCooldownMs, recordServerSwitchCooldown } from './cooldown';
 import { PUBLIC_SERVER_CATALOG } from './publicCatalog';
 import { pickFastestTarget, toProxyTarget } from './serverScore';
+import { applyThemeAndAccent } from './theme';
 import {
+  DEFAULT_ACCENT_COLOR,
   DEFAULT_SETTINGS,
   type ExtensionSettings,
   type PermissionStatus,
@@ -33,6 +36,7 @@ let previewState: VpnPublicState = {
   credentialsExpiresAt: Date.now() + 940_000,
   settings: {
     ...DEFAULT_SETTINGS,
+    netshieldLevel: 2,
     splitTunnel: {
       enabled: true,
       mode: 'exclude',
@@ -45,6 +49,13 @@ let previewState: VpnPublicState = {
   recentLogicalIds: ['ch-zurich-14', 'nl-plus-88', 'jp-tokyo-51'],
   proxyConflictWarning: null,
   wasProtectedBeforeError: true,
+  netshieldStats: {
+    total: 42,
+    ads: 27,
+    trackers: 14,
+    malware: 1,
+  },
+  cooldownStartByTier: {},
 };
 
 function emitPreviewState(): void {
@@ -93,7 +104,7 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
     case 'GET_STATE':
       return structuredClone(previewState);
     case 'START_SIGN_IN': {
-      await new Promise((r) => setTimeout(r, 320));
+      await new Promise((r) => setTimeout(r, 260));
       previewState = {
         ...previewState,
         status: 'disconnected',
@@ -122,6 +133,8 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
         credentialsExpiresAt: null,
         wasProtectedBeforeError: false,
         lastError: null,
+        netshieldStats: { total: 0, ads: 0, trackers: 0, malware: 0 },
+        cooldownStartByTier: {},
       };
       emitPreviewState();
       return structuredClone(previewState);
@@ -157,9 +170,25 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
     case 'CONNECT': {
       const currentSession = previewState.session;
       if (!currentSession) return structuredClone(previewState);
+
+      const remaining = getRemainingCooldownMs({
+        maxTier: currentSession.maxTier,
+        ignoreServerChangeDelay: previewState.settings.ignoreServerChangeDelay,
+        cooldownStartByTier: previewState.cooldownStartByTier,
+      });
+      if (remaining > 0) {
+        previewState = {
+          ...previewState,
+          lastError: `Server switch cooldown active (${Math.ceil(remaining / 1000)}s remaining).`,
+        };
+        emitPreviewState();
+        return structuredClone(previewState);
+      }
+
+      const prevLogicalId = previewState.activeTarget?.logicalId ?? previewState.lastTarget?.logicalId;
       previewState = { ...previewState, status: 'connecting', lastError: null };
       emitPreviewState();
-      await new Promise((r) => setTimeout(r, 420));
+      await new Promise((r) => setTimeout(r, 340));
 
       let target = message.logicalId
         ? toProxyTarget(
@@ -184,6 +213,14 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
         return structuredClone(previewState);
       }
 
+      const nextCooldown =
+        prevLogicalId && prevLogicalId !== target.logicalId
+          ? recordServerSwitchCooldown({
+              maxTier: currentSession.maxTier,
+              cooldownStartByTier: previewState.cooldownStartByTier,
+            })
+          : previewState.cooldownStartByTier;
+
       previewState = {
         ...previewState,
         status: 'connected',
@@ -193,6 +230,7 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
         credentialsExpiresAt: Date.now() + 1200_000,
         wasProtectedBeforeError: true,
         lastError: null,
+        cooldownStartByTier: nextCooldown,
         recentLogicalIds: [
           target.logicalId,
           ...previewState.recentLogicalIds.filter((id) => id !== target.logicalId),
@@ -209,6 +247,7 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
         connectedSince: null,
         wasProtectedBeforeError: false,
         lastError: null,
+        netshieldStats: { total: 0, ads: 0, trackers: 0, malware: 0 },
       };
       emitPreviewState();
       return structuredClone(previewState);
@@ -238,6 +277,30 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
       };
       emitPreviewState();
       return structuredClone(previewState);
+    }
+    case 'RESET_NETSHIELD_STATS': {
+      previewState = {
+        ...previewState,
+        netshieldStats: { total: 0, ads: 0, trackers: 0, malware: 0 },
+      };
+      emitPreviewState();
+      return structuredClone(previewState);
+    }
+    case 'APPLY_PROFILE': {
+      await handlePreviewMessage({
+        type: 'UPDATE_SETTINGS',
+        patch: {
+          secureCore: message.profile.secureCore,
+          netshieldLevel: message.profile.netshieldLevel,
+          dnsPreset: message.profile.dnsPreset,
+          splitTunnel: message.profile.splitTunnel,
+        },
+      });
+      return handlePreviewMessage({
+        type: 'CONNECT',
+        logicalId: message.profile.logicalId,
+        country: message.profile.country,
+      });
     }
     case 'CHECK_PERMISSIONS':
       return { hasProxy: true, hasAllUrls: true, privateAllowed: true } satisfies PermissionStatus;
@@ -305,12 +368,9 @@ export async function openExtensionOptions(): Promise<void> {
   }
 }
 
-export function applyThemeAttribute(theme: ExtensionSettings['theme']): void {
-  const resolved =
-    theme === 'system'
-      ? window.matchMedia('(prefers-color-scheme: light)').matches
-        ? 'light'
-        : 'dark'
-      : theme;
-  document.documentElement.setAttribute('data-theme', resolved);
+export function applyThemeAttribute(
+  theme: ExtensionSettings['theme'],
+  accentColor: string = DEFAULT_ACCENT_COLOR,
+): void {
+  applyThemeAndAccent(theme, accentColor);
 }

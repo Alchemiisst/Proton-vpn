@@ -98,6 +98,21 @@ if (typeof browser !== 'undefined') {
     });
   }
 
+  const dnrApi = browser.declarativeNetRequest as
+    | (typeof browser.declarativeNetRequest & {
+        onRuleMatchedDebug?: {
+          addListener: (cb: (info: { rule: { ruleId: number } }) => void) => void;
+        };
+      })
+    | undefined;
+  if (dnrApi?.onRuleMatchedDebug) {
+    dnrApi.onRuleMatchedDebug.addListener((info) => {
+      if (typeof info?.rule?.ruleId === 'number') {
+        machine.handleNetshieldRuleMatched(info.rule.ruleId);
+      }
+    });
+  }
+
   if (browser.idle?.onStateChanged) {
     browser.idle.onStateChanged.addListener((newState) => {
       // On wake/active after system sleep, proactively refresh proxy credentials if connected

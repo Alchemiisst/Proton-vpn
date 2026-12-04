@@ -31,11 +31,11 @@ export function PreviewApp() {
   useEffect(() => {
     sendRuntimeMessage<VpnPublicState>({ type: 'GET_STATE' }).then((state) => {
       setVpnState(state);
-      applyThemeAttribute(state.settings.theme);
+      applyThemeAttribute(state.settings.theme, state.settings.accentColor);
     });
     return subscribeStateUpdates((next) => {
       setVpnState(next);
-      applyThemeAttribute(next.settings.theme);
+      applyThemeAttribute(next.settings.theme, next.settings.accentColor);
     });
   }, []);
 

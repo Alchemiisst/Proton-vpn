@@ -88,6 +88,48 @@
   --md-sys-color-on-warning-container: #3d2600;
 }
 
+[data-theme="amoled"] {
+  color-scheme: dark;
+  --md-sys-color-surface: #000000;
+  --md-sys-color-surface-container-low: #000000;
+  --md-sys-color-surface-container: #000000;
+  --md-sys-color-surface-container-high: #0a0a0d;
+  --md-sys-color-surface-container-highest: #131318;
+  --md-sys-color-on-surface: #e4e2ec;
+  --md-sys-color-on-surface-variant: #9e99ad;
+  --md-sys-color-outline: #4c485c;
+  --md-sys-color-outline-variant: #1f1e26;
+
+  --md-sys-color-primary: var(--accent, #b9a6ff);
+  --md-sys-color-on-primary: #111018;
+  --md-sys-color-primary-container: #221a44;
+  --md-sys-color-on-primary-container: #e8e1ff;
+
+  --md-sys-color-secondary: #a8a2bc;
+  --md-sys-color-on-secondary: #191722;
+  --md-sys-color-secondary-container: #15141d;
+  --md-sys-color-on-secondary-container: #d8d3ea;
+
+  --md-sys-color-tertiary: #52c99b;
+  --md-sys-color-on-tertiary: #03261a;
+  --md-sys-color-tertiary-container: #072c20;
+  --md-sys-color-on-tertiary-container: #b7f5db;
+
+  --md-sys-color-error: #ff9c91;
+  --md-sys-color-on-error: #4d0004;
+  --md-sys-color-error-container: #4a1010;
+  --md-sys-color-on-error-container: #ffd6d2;
+
+  --md-sys-color-warning: #e5b83b;
+  --md-sys-color-warning-container: #2e2204;
+  --md-sys-color-on-warning-container: #fde68a;
+}
+
+[data-theme="amoled"] section,
+[data-theme="amoled"] .m3e-segment-item {
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
 *,
 *::before,
 *::after {

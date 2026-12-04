@@ -6,7 +6,18 @@ export type VpnStatus =
   | 'kill_switch'
   | 'error';
 
-export type ThemeMode = 'dark' | 'light' | 'system';
+export type ThemeMode = 'dark' | 'light' | 'system' | 'amoled';
+
+export type NetShieldLevel = 0 | 1 | 2 | 3;
+
+export type DnsPreset = 'system' | 'cloudflare' | 'quad9' | 'mullvad' | 'custom';
+
+export interface NetShieldStats {
+  total: number;
+  ads: number;
+  trackers: number;
+  malware: number;
+}
 
 export interface ProtonSession {
   uid: string;
@@ -92,6 +103,17 @@ export interface SplitTunnelConfig {
   rules: SplitTunnelRule[];
 }
 
+export interface VpnProfile {
+  id: string;
+  name: string;
+  country?: string;
+  logicalId?: string;
+  secureCore: boolean;
+  netshieldLevel: NetShieldLevel;
+  dnsPreset: DnsPreset;
+  splitTunnel: SplitTunnelConfig;
+}
+
 export interface ExtensionSettings {
   autoConnect: boolean;
   killSwitch: boolean;
@@ -100,8 +122,15 @@ export interface ExtensionSettings {
   disableNetworkPrediction: boolean;
   notifications: boolean;
   theme: ThemeMode;
+  accentColor: string;
+  netshieldLevel: NetShieldLevel;
+  dnsPreset: DnsPreset;
+  dnsCustomUrl: string;
+  ignoreServerChangeDelay: boolean;
   splitTunnel: SplitTunnelConfig;
 }
+
+export const DEFAULT_ACCENT_COLOR = '#b9a6ff';
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   autoConnect: false,
@@ -111,6 +140,11 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   disableNetworkPrediction: true,
   notifications: true,
   theme: 'dark',
+  accentColor: DEFAULT_ACCENT_COLOR,
+  netshieldLevel: 0,
+  dnsPreset: 'system',
+  dnsCustomUrl: '',
+  ignoreServerChangeDelay: true,
   splitTunnel: {
     enabled: false,
     mode: 'exclude',
@@ -132,6 +166,8 @@ export interface VpnPublicState {
   recentLogicalIds: string[];
   proxyConflictWarning: string | null;
   wasProtectedBeforeError: boolean;
+  netshieldStats: NetShieldStats;
+  cooldownStartByTier: Record<string, number>;
 }
 
 export interface PermissionStatus {
@@ -158,15 +194,17 @@ export type RuntimeMessage =
   | { type: 'DISCONNECT' }
   | { type: 'RECONNECT' }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<ExtensionSettings> }
+  | { type: 'RESET_NETSHIELD_STATS' }
+  | { type: 'APPLY_PROFILE'; profile: VpnProfile }
   | { type: 'CHECK_PERMISSIONS' }
   | { type: 'SIMULATE_SLEEP_ERROR' }
   | { type: 'PROTON_FORK_RELAY'; payload: ForkPayload; token?: string; extension?: string };
 
 export interface ForkRelayResult {
-  type: 'success' | 'error';
   token?: string;
-  payload?: {
+  type: 'success' | 'error';
+  payload: {
     title?: string;
-    message?: string;
+    message: string;
   };
 }

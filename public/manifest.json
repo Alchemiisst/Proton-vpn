@@ -43,6 +43,8 @@
   },
   "permissions": [
     "alarms",
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback",
     "idle",
     "notifications",
     "privacy",
@@ -55,6 +57,25 @@
   "host_permissions": [
     "<all_urls>"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "netshield-ads",
+        "enabled": false,
+        "path": "rulesets/netshield-ads.json"
+      },
+      {
+        "id": "netshield-trackers",
+        "enabled": false,
+        "path": "rulesets/netshield-trackers.json"
+      },
+      {
+        "id": "netshield-malware",
+        "enabled": false,
+        "path": "rulesets/netshield-malware.json"
+      }
+    ]
+  },
   "content_scripts": [
     {
       "matches": [

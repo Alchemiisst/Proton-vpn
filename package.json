@@ -2,6 +2,12 @@
   "name": "proton-vpn-firefox",
   "version": "1.0.0",
   "private": true,
+  "license": "GPL-3.0-only",
+  "author": "Alchemiisst",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Alchemiisst/Proton-vpn.git"
+  },
   "type": "module",
   "description": "Personal Material 3 Expressive Firefox-native MV3 port of Proton VPN browser extension.",
   "scripts": {
@@ -9,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "build:netshield": "node scripts/build-netshield.mjs",
     "build": "vite build && node scripts/build-extension.mjs",
     "lint:ext": "web-ext lint --source-dir dist-firefox",
     "pack:firefox": "npm run build && web-ext build --source-dir dist-firefox --artifacts-dir web-ext-artifacts --overwrite-dest --filename proton-vpn-firefox-1.0.0.xpi && mkdir -p releases && cp web-ext-artifacts/proton-vpn-firefox-1.0.0.xpi releases/proton-vpn-firefox-1.0.0.xpi",

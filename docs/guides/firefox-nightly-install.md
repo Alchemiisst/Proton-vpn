@@ -78,15 +78,17 @@ To prevent ISP DNS visibility (including DNS Type 65 HTTPS records) alongside th
 
 ---
 
-## Guest Mode vs. Proton Free vs. Proton Plus
+## Guest Shield (no tunnel) vs. Proton Free vs. Proton Plus
 
-| Capability | Guest Mode (No Account) | Proton Free Account | Proton Plus Account |
+| Capability | Guest Shield (no tunnel) | Proton Free Account | Proton Plus Account |
 | --- | :---: | :---: | :---: |
-| WebRTC IP Leak Guard (`disable_non_proxied_udp`) | Active (`Local Shield`) | Active while connected | Active while connected |
-| Speculative Prefetch / Pre-DNS Blocking | Active (`Local Shield`) | Active while connected | Active while connected |
-| Split Tunneling Rules & Firefox DNS Checklist | Full access | Full access | Full access |
-| Browse Countries, Cities & Server Loads | Full explorer | Free + locked Plus view | All countries & cities |
-| Encrypted HTTPS Proxy Tunnel (IP Masking) | Requires sign-in* | Free countries (10+ regions) | All 120+ countries + Streaming/P2P |
+| Popup Status Badge | `Not encrypted · IP not masked` | `Protected` (while connected) | `Protected` (while connected) |
+| NetShield (browser) DNR Blocking (L0-L3) | Full access | Full access | Full access |
+| WebRTC IP Leak Guard (`disable_non_proxied_udp`) | Active (`Guest Shield`) | Active while connected | Active while connected |
+| Speculative Prefetch / Pre-DNS Blocking | Active (`Guest Shield`) | Active while connected | Active while connected |
+| Custom DNS Picker, DoH Test & Profiles | Full access | Full access | Full access |
+| Split Tunneling Rules & AMOLED/Accent Theme | Full access | Full access | Full access |
+| Encrypted HTTPS Proxy Tunnel (IP Masking) | Requires sign-in | Free countries (10+ regions) | All 120+ countries + Streaming/P2P |
 | Secure Core Double-Hop (Port 443) | Explorer preview | Plus required | Full access |
 | Fail-Closed Kill Switch (`127.0.0.1:9`) | Ready on sign-in | Full access | Full access |
 

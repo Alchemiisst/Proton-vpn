@@ -3,7 +3,7 @@ import { readStored, removeStored, writeStored } from '../shared/storage';
 import type { ProxyCredentials } from '../shared/types';
 import { authenticatedFetch, readSession } from './authService';
 
-const CREDS_STORAGE_KEY = 'proton_proxy_credentials';
+export const CREDS_STORAGE_KEY = 'proton_proxy_credentials';
 
 interface BrowserTokenResponse {
   Username: string;
@@ -22,7 +22,11 @@ export function getCachedCredentialsSync(): ProxyCredentials | null {
 }
 
 export async function hydrateCredentials(): Promise<ProxyCredentials | null> {
-  const stored = await readStored<ProxyCredentials>(CREDS_STORAGE_KEY, 'local');
+  // Hardened: proxy credentials live in memory-backed storage.session only
+  const stored = await readStored<ProxyCredentials>(CREDS_STORAGE_KEY, 'session');
+  // Scrub any legacy credential entry left in storage.local
+  await removeStored(CREDS_STORAGE_KEY, 'local').catch(() => undefined);
+
   if (stored && stored.expiresAt > Date.now()) {
     memoryCreds = stored;
     return stored;
@@ -33,7 +37,10 @@ export async function hydrateCredentials(): Promise<ProxyCredentials | null> {
 
 export async function clearProxyCredentials(): Promise<void> {
   memoryCreds = null;
-  await removeStored(CREDS_STORAGE_KEY, 'local');
+  await Promise.all([
+    removeStored(CREDS_STORAGE_KEY, 'session'),
+    removeStored(CREDS_STORAGE_KEY, 'local'),
+  ]);
   const b = (globalThis as { browser?: typeof browser }).browser;
   await b?.alarms?.clear(ALARM_NAMES.RENEW_CREDENTIALS).catch(() => undefined);
 }
@@ -47,7 +54,8 @@ function scheduleRenewalAlarm(renewAt: number): void {
 
 /**
  * Obtains short-lived Proton HTTPS proxy credentials (20-min TTL).
- * Deduplicates concurrent callers and schedules proactive half-life renewal via browser.alarms.
+ * Stores credentials strictly in storage.session, deduplicates concurrent callers,
+ * and schedules proactive half-life renewal via browser.alarms.
  */
 export async function getOrFetchProxyCredentials(
   options: { forceRefresh?: boolean; fetchImpl?: typeof fetch } = {},
@@ -68,7 +76,7 @@ export async function getOrFetchProxyCredentials(
   }
 
   if (!options.forceRefresh) {
-    const stored = await readStored<ProxyCredentials>(CREDS_STORAGE_KEY, 'local');
+    const stored = await readStored<ProxyCredentials>(CREDS_STORAGE_KEY, 'session');
     if (stored && stored.sessionUid === session.uid && now < stored.renewAt) {
       memoryCreds = stored;
       scheduleRenewalAlarm(stored.renewAt);
@@ -110,7 +118,7 @@ export async function getOrFetchProxyCredentials(
     };
 
     memoryCreds = creds;
-    await writeStored(CREDS_STORAGE_KEY, creds, 'local');
+    await writeStored(CREDS_STORAGE_KEY, creds, 'session');
     scheduleRenewalAlarm(renewAt);
     return creds;
   })().finally(() => {

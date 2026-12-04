@@ -1,4 +1,5 @@
 import { ALARM_NAMES, LOADS_REFRESH_INTERVAL_MINUTES } from '../config';
+import { getRemainingCooldownMs, recordServerSwitchCooldown } from '../shared/cooldown';
 import { pickFastestTarget, toProxyTarget } from '../shared/serverScore';
 import { readStored, writeStored } from '../shared/storage';
 import {
@@ -10,6 +11,7 @@ import {
   type ProtonSession,
   type ProxyTarget,
   type RuntimeMessage,
+  type VpnProfile,
   type VpnPublicState,
   type VpnStatus,
 } from '../shared/types';
@@ -17,8 +19,15 @@ import {
   consumeFork,
   createAuthorizeUrl,
   readSession,
+  refreshSession,
   revokeRemoteSession,
 } from './authService';
+import {
+  applyNetshieldLevel,
+  getNetshieldStats,
+  recordNetshieldMatch,
+  resetNetshieldStats,
+} from './netshieldService';
 import {
   applyPrivacyProtections,
   checkExtensionPermissions,
@@ -52,6 +61,7 @@ interface PersistedState {
   recentLogicalIds: string[];
   wasProtectedBeforeError: boolean;
   lastError: string | null;
+  cooldownStartByTier?: Record<string, number>;
 }
 
 export interface StateMachineDeps {
@@ -113,8 +123,8 @@ async function defaultUpdateActionBadge(
       await b.action.setIcon({ path: 'icons/state-idle.svg' });
     } else if (guestShield) {
       await b.action.setBadgeText({ text: 'GST' });
-      await b.action.setBadgeBackgroundColor({ color: '#322D48' });
-      await b.action.setBadgeTextColor?.({ color: '#E5E0FA' });
+      await b.action.setBadgeBackgroundColor({ color: '#4B380B' });
+      await b.action.setBadgeTextColor?.({ color: '#FEF0C7' });
       await b.action.setIcon({ path: 'icons/state-idle.svg' });
     } else {
       await b.action.setBadgeText({ text: '' });
@@ -154,6 +164,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   let recentLogicalIds: string[] = [];
   let proxyConflictWarning: string | null = null;
   let wasProtectedBeforeError = false;
+  let cooldownStartByTier: Record<string, number> = {};
 
   async function persist(): Promise<void> {
     const payload: PersistedState = {
@@ -167,6 +178,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       recentLogicalIds,
       wasProtectedBeforeError,
       lastError,
+      cooldownStartByTier,
     };
     await writeStored(STATE_STORAGE_KEY, payload, 'local');
   }
@@ -194,6 +206,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       recentLogicalIds,
       proxyConflictWarning,
       wasProtectedBeforeError,
+      netshieldStats: getNetshieldStats(),
+      cooldownStartByTier: { ...cooldownStartByTier },
     };
   }
 
@@ -205,14 +219,19 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     };
   }
 
-  async function syncVisuals(): Promise<void> {
-    const privacyActive = status === 'connected' || (!session && guestMode && guestShieldActive);
-    await updateActionBadge(status, activeTarget?.exitCountry, !session && guestMode && guestShieldActive);
-    await applyPrivacyProtections(privacyActive, settings);
+  function broadcastState(): void {
     const b = getBrowser();
     if (b?.runtime?.sendMessage) {
       b.runtime.sendMessage({ type: 'STATE_UPDATED', state: getPublicState() }).catch(() => undefined);
     }
+  }
+
+  async function syncVisuals(): Promise<void> {
+    const privacyActive = status === 'connected' || (!session && guestMode && guestShieldActive);
+    await updateActionBadge(status, activeTarget?.exitCountry, !session && guestMode && guestShieldActive);
+    await applyPrivacyProtections(privacyActive, settings);
+    await applyNetshieldLevel(settings.netshieldLevel);
+    broadcastState();
   }
 
   function recordRecent(logicalId: string): void {
@@ -223,10 +242,11 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   }
 
   async function hydrate(): Promise<VpnPublicState> {
-    const [storedState, storedSession, , conflict] = await Promise.all([
+    // Hydrate order: session first (credentials & access token), then local
+    await hydrateCredentials();
+    const storedSession = await readSession();
+    const [storedState, conflict] = await Promise.all([
       readStored<PersistedState>(STATE_STORAGE_KEY, 'local'),
-      readSession(),
-      hydrateCredentials(),
       detectProxyConflict(),
     ]);
 
@@ -238,15 +258,63 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       : [];
     lastTarget = storedState?.lastTarget ?? null;
     wasProtectedBeforeError = storedState?.wasProtectedBeforeError ?? false;
+    cooldownStartByTier =
+      storedState?.cooldownStartByTier && typeof storedState.cooldownStartByTier === 'object'
+        ? { ...storedState.cooldownStartByTier }
+        : {};
+
+    const shouldMaintainProtection =
+      storedState?.status === 'connected' ||
+      storedState?.status === 'kill_switch' ||
+      wasProtectedBeforeError;
+
+    // On browser restart with refreshToken in local but no accessToken in session,
+    // refresh BEFORE any proxy decision; if refresh fails while previously protected, enter kill_switch.
+    if (session && !session.accessToken) {
+      try {
+        const refreshed = await refreshSession(deps.fetchImpl);
+        if (!refreshed) {
+          session = null;
+          if (shouldMaintainProtection && settings.killSwitch) {
+            status = 'kill_switch';
+            activeTarget = null;
+            connectedSince = null;
+            wasProtectedBeforeError = true;
+            lastError = 'Session could not be refreshed on startup. Kill Switch is blocking traffic.';
+            await persist();
+            await syncVisuals();
+            return getPublicState();
+          }
+        } else {
+          session = refreshed;
+        }
+      } catch (err) {
+        if (shouldMaintainProtection && settings.killSwitch) {
+          status = 'kill_switch';
+          activeTarget = null;
+          connectedSince = null;
+          wasProtectedBeforeError = true;
+          lastError =
+            err instanceof Error
+              ? err.message
+              : 'Session refresh failed on startup. Kill Switch active.';
+          await persist();
+          await syncVisuals();
+          return getPublicState();
+        }
+      }
+    }
 
     if (!session) {
-      status = 'logged_out';
-      guestMode = Boolean(storedState?.guestMode);
-      guestShieldActive = Boolean(storedState?.guestMode && storedState?.guestShieldActive);
-      activeTarget = null;
-      connectedSince = null;
-      wasProtectedBeforeError = false;
-      lastError = null;
+      if (status !== 'kill_switch') {
+        status = 'logged_out';
+        guestMode = Boolean(storedState?.guestMode);
+        guestShieldActive = Boolean(storedState?.guestMode && storedState?.guestShieldActive);
+        activeTarget = null;
+        connectedSince = null;
+        wasProtectedBeforeError = false;
+        lastError = null;
+      }
     } else if (storedState?.status === 'kill_switch') {
       guestMode = false;
       guestShieldActive = false;
@@ -261,10 +329,15 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       connectedSince = storedState.connectedSince ?? Date.now();
       wasProtectedBeforeError = true;
       lastError = null;
-      // Ensure credentials are still warm in background
-      getOrFetchProxyCredentials({ fetchImpl: deps.fetchImpl }).catch((err) =>
-        handleConnectionError(err),
-      );
+
+      // Ensure memory-backed proxy credentials are warm before proxy decisions proceed
+      if (!getCachedCredentialsSync()) {
+        try {
+          await getOrFetchProxyCredentials({ fetchImpl: deps.fetchImpl });
+        } catch (err) {
+          return handleConnectionError(err);
+        }
+      }
     } else {
       guestMode = false;
       guestShieldActive = false;
@@ -311,6 +384,21 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       return getPublicState();
     }
 
+    const remainingCooldown = getRemainingCooldownMs({
+      maxTier: session.maxTier,
+      ignoreServerChangeDelay: settings.ignoreServerChangeDelay,
+      cooldownStartByTier,
+    });
+    if (remainingCooldown > 0) {
+      const secs = Math.ceil(remainingCooldown / 1000);
+      lastError = `Server switch cooldown active (${secs}s remaining).`;
+      await persist();
+      broadcastState();
+      return getPublicState();
+    }
+
+    const previousLogicalId = activeTarget?.logicalId ?? lastTarget?.logicalId ?? null;
+
     status = 'connecting';
     lastError = null;
     proxyConflictWarning = await detectProxyConflict();
@@ -343,6 +431,13 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         throw new Error(
           'No available Proton VPN server matched your plan and filter settings.',
         );
+      }
+
+      if (previousLogicalId && previousLogicalId !== target.logicalId) {
+        cooldownStartByTier = recordServerSwitchCooldown({
+          maxTier: session.maxTier,
+          cooldownStartByTier,
+        });
       }
 
       activeTarget = target;
@@ -380,6 +475,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     wasProtectedBeforeError = false;
     lastError = null;
     status = session ? 'disconnected' : 'logged_out';
+    resetNetshieldStats();
 
     const b = getBrowser();
     await b?.alarms?.clear(ALARM_NAMES.REFRESH_LOADS).catch(() => undefined);
@@ -422,7 +518,6 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       await persist();
       await syncVisuals();
 
-      // Warm server list in background
       fetchLogicalServers({ forceRefresh: true, fetchImpl: deps.fetchImpl }).catch(() => undefined);
 
       return {
@@ -448,6 +543,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     await revokeRemoteSession(deps.fetchImpl);
     await clearProxyCredentials();
     await clearLogicalsCache();
+    resetNetshieldStats();
     session = null;
     guestMode = false;
     guestShieldActive = false;
@@ -457,6 +553,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     wasProtectedBeforeError = false;
     lastError = null;
     recentLogicalIds = [];
+    cooldownStartByTier = {};
     status = 'logged_out';
 
     await persist();
@@ -503,7 +600,6 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         : settings.splitTunnel,
     });
 
-    // If kill switch was manually turned off while active, lift the block cleanly
     if (patch.killSwitch === false && status === 'kill_switch') {
       status = session ? 'disconnected' : 'logged_out';
       wasProtectedBeforeError = false;
@@ -513,6 +609,28 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     await persist();
     await syncVisuals();
     return getPublicState();
+  }
+
+  async function applyProfile(profile: VpnProfile): Promise<VpnPublicState> {
+    await updateSettings({
+      secureCore: profile.secureCore,
+      netshieldLevel: profile.netshieldLevel,
+      dnsPreset: profile.dnsPreset,
+      splitTunnel: {
+        enabled: profile.splitTunnel.enabled,
+        mode: profile.splitTunnel.mode,
+        rules: [...profile.splitTunnel.rules],
+      },
+    });
+    return connect({
+      logicalId: profile.logicalId,
+      country: profile.country,
+    });
+  }
+
+  function handleNetshieldRuleMatched(ruleId: number): void {
+    recordNetshieldMatch(ruleId);
+    broadcastState();
   }
 
   async function getServers(forceRefresh = false): Promise<{ servers: LogicalServer[]; cachedAt: number }> {
@@ -579,6 +697,12 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         return reconnect();
       case 'UPDATE_SETTINGS':
         return updateSettings(message.patch);
+      case 'RESET_NETSHIELD_STATS':
+        resetNetshieldStats();
+        broadcastState();
+        return getPublicState();
+      case 'APPLY_PROFILE':
+        return applyProfile(message.profile);
       case 'CHECK_PERMISSIONS':
         return checkExtensionPermissions();
       case 'SIMULATE_SLEEP_ERROR':
@@ -606,6 +730,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     exitGuestMode,
     toggleGuestShield,
     updateSettings,
+    applyProfile,
+    handleNetshieldRuleMatched,
     getServers,
     handleConnectionError,
     handleAlarm,

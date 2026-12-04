@@ -4,38 +4,44 @@ export interface StorageAreaLike {
   remove(keys: string | string[]): Promise<void>;
 }
 
-const memoryFallback = new Map<string, unknown>();
+const memoryLocal = new Map<string, unknown>();
+const memorySession = new Map<string, unknown>();
 
-const memoryStorage: StorageAreaLike = {
-  async get(keys) {
-    if (typeof keys === 'string') {
-      return memoryFallback.has(keys) ? { [keys]: memoryFallback.get(keys) } : {};
-    }
-    if (Array.isArray(keys)) {
+function createMemoryArea(store: Map<string, unknown>): StorageAreaLike {
+  return {
+    async get(keys) {
+      if (typeof keys === 'string') {
+        return store.has(keys) ? { [keys]: store.get(keys) } : {};
+      }
+      if (Array.isArray(keys)) {
+        const out: Record<string, unknown> = {};
+        for (const k of keys) {
+          if (store.has(k)) out[k] = store.get(k);
+        }
+        return out;
+      }
       const out: Record<string, unknown> = {};
-      for (const k of keys) {
-        if (memoryFallback.has(k)) out[k] = memoryFallback.get(k);
+      for (const [k, v] of store.entries()) {
+        out[k] = v;
       }
       return out;
-    }
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of memoryFallback.entries()) {
-      out[k] = v;
-    }
-    return out;
-  },
-  async set(items) {
-    for (const [k, v] of Object.entries(items)) {
-      memoryFallback.set(k, v);
-    }
-  },
-  async remove(keys) {
-    const arr = Array.isArray(keys) ? keys : [keys];
-    for (const k of arr) {
-      memoryFallback.delete(k);
-    }
-  },
-};
+    },
+    async set(items) {
+      for (const [k, v] of Object.entries(items)) {
+        store.set(k, v);
+      }
+    },
+    async remove(keys) {
+      const arr = Array.isArray(keys) ? keys : [keys];
+      for (const k of arr) {
+        store.delete(k);
+      }
+    },
+  };
+}
+
+const localFallbackArea = createMemoryArea(memoryLocal);
+const sessionFallbackArea = createMemoryArea(memorySession);
 
 function getArea(area: 'local' | 'session'): StorageAreaLike {
   const b = (globalThis as { browser?: typeof browser }).browser;
@@ -43,11 +49,11 @@ function getArea(area: 'local' | 'session'): StorageAreaLike {
     if (area === 'session' && b.storage.session) {
       return b.storage.session as unknown as StorageAreaLike;
     }
-    if (b.storage.local) {
+    if (area === 'local' && b.storage.local) {
       return b.storage.local as unknown as StorageAreaLike;
     }
   }
-  return memoryStorage;
+  return area === 'session' ? sessionFallbackArea : localFallbackArea;
 }
 
 export async function readStored<T>(
@@ -73,6 +79,11 @@ export async function removeStored(
   await getArea(area).remove(key);
 }
 
+export function clearSessionMemoryFallback(): void {
+  memorySession.clear();
+}
+
 export function clearMemoryFallback(): void {
-  memoryFallback.clear();
+  memoryLocal.clear();
+  memorySession.clear();
 }

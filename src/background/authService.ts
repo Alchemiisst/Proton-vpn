@@ -8,9 +8,28 @@ import { readStored, removeStored, writeStored } from '../shared/storage';
 import type { ForkPayload, ProtonSession } from '../shared/types';
 import { apiFetch, type ApiFetchOptions, ProtonApiError } from './apiClient';
 
-export const SESSION_STORAGE_KEY = 'proton_session';
+export const LEGACY_SESSION_STORAGE_KEY = 'proton_session';
+export const SESSION_PERSISTENT_KEY = 'proton_session_persistent_v2';
+export const SESSION_ACCESS_KEY = 'proton_session_access_v2';
+
 const FORK_STATE_PREFIX = 'fork_state:';
 const FORK_TTL_MS = 15 * 60 * 1000;
+
+interface PersistentSessionRecord {
+  uid: string;
+  refreshToken: string;
+  username?: string;
+  planName?: string;
+  maxTier: 0 | 1 | 2;
+  persistent?: boolean;
+  savedAt: number;
+}
+
+interface SessionAccessRecord {
+  uid: string;
+  accessToken: string;
+  savedAt: number;
+}
 
 interface ForkStateRecord {
   createdAt: number;
@@ -53,16 +72,70 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/**
+ * Reads session in strict storage order: storage.session first, then storage.local.
+ * accessToken is kept exclusively in memory-backed storage.session; refreshToken stays in storage.local.
+ * Automatically migrates and scrubs any legacy proton_session entry from storage.local.
+ */
 export async function readSession(): Promise<ProtonSession | null> {
-  return (await readStored<ProtonSession>(SESSION_STORAGE_KEY, 'local')) ?? null;
+  // Hydrate order: session first, then local
+  const sessionAccess = await readStored<SessionAccessRecord>(SESSION_ACCESS_KEY, 'session');
+  let persistent = await readStored<PersistentSessionRecord>(SESSION_PERSISTENT_KEY, 'local');
+
+  if (!persistent) {
+    const legacy = await readStored<ProtonSession>(LEGACY_SESSION_STORAGE_KEY, 'local');
+    if (legacy?.uid && legacy?.refreshToken) {
+      await saveSession(legacy);
+      return legacy;
+    }
+    return null;
+  }
+
+  const accessToken =
+    sessionAccess && sessionAccess.uid === persistent.uid ? sessionAccess.accessToken : '';
+
+  return {
+    uid: persistent.uid,
+    accessToken,
+    refreshToken: persistent.refreshToken,
+    username: persistent.username,
+    planName: persistent.planName,
+    maxTier: persistent.maxTier,
+    persistent: persistent.persistent,
+    savedAt: sessionAccess?.savedAt ?? persistent.savedAt,
+  };
 }
 
 export async function saveSession(session: ProtonSession): Promise<void> {
-  await writeStored(SESSION_STORAGE_KEY, session, 'local');
+  const persistent: PersistentSessionRecord = {
+    uid: session.uid,
+    refreshToken: session.refreshToken,
+    username: session.username,
+    planName: session.planName,
+    maxTier: session.maxTier,
+    persistent: session.persistent,
+    savedAt: session.savedAt,
+  };
+
+  const sessionAccess: SessionAccessRecord = {
+    uid: session.uid,
+    accessToken: session.accessToken,
+    savedAt: session.savedAt,
+  };
+
+  await Promise.all([
+    writeStored(SESSION_ACCESS_KEY, sessionAccess, 'session'),
+    writeStored(SESSION_PERSISTENT_KEY, persistent, 'local'),
+    removeStored(LEGACY_SESSION_STORAGE_KEY, 'local'),
+  ]);
 }
 
 export async function clearSession(): Promise<void> {
-  await removeStored(SESSION_STORAGE_KEY, 'local');
+  await Promise.all([
+    removeStored(SESSION_ACCESS_KEY, 'session'),
+    removeStored(SESSION_PERSISTENT_KEY, 'local'),
+    removeStored(LEGACY_SESSION_STORAGE_KEY, 'local'),
+  ]);
 }
 
 export async function createAuthorizeUrl(): Promise<{ url: string; state: string }> {
@@ -119,7 +192,6 @@ export async function consumeFork(
   let planName = 'Proton VPN Free';
   let username: string | undefined;
 
-  // Enrich session with plan tier and account name (best-effort)
   const partialSession = { uid: data.UID, accessToken: data.AccessToken };
   try {
     const [vpnRes, userRes] = await Promise.allSettled([
@@ -222,6 +294,17 @@ export async function authenticatedFetch<T>(
     throw new ProtonApiError('Not signed in to Proton VPN.', { status: 401 });
   }
 
+  // After browser restart, accessToken is absent from storage.session: refresh before calling API
+  if (!session.accessToken) {
+    const refreshed = await refreshSession(options?.fetchImpl);
+    if (!refreshed) {
+      throw new ProtonApiError('Your Proton session expired. Please sign in again.', {
+        status: 401,
+      });
+    }
+    session = refreshed;
+  }
+
   try {
     const res = await apiFetch<T>(path, { ...options, session });
     return { ...res, session };
@@ -242,7 +325,7 @@ export async function authenticatedFetch<T>(
 
 export async function revokeRemoteSession(fetchImpl?: typeof fetch): Promise<void> {
   const session = await readSession();
-  if (session) {
+  if (session?.accessToken) {
     try {
       await apiFetch('auth', {
         method: 'DELETE',
@@ -252,7 +335,7 @@ export async function revokeRemoteSession(fetchImpl?: typeof fetch): Promise<voi
         fetchImpl,
       });
     } catch {
-      // Best-effort revocation; always wipe local session
+      // Best-effort revocation; always wipe local and session storage
     }
   }
   await clearSession();

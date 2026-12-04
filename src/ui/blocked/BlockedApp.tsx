@@ -36,7 +36,7 @@ export function BlockedApp({ demoTargetUrl, onResolved }: BlockedAppProps) {
 
   useEffect(() => {
     sendRuntimeMessage<VpnPublicState>({ type: 'GET_STATE' }).then((state) => {
-      applyThemeAttribute(state.settings.theme);
+      applyThemeAttribute(state.settings.theme, state.settings.accentColor);
       setLastServer(state.lastTarget?.name ?? null);
       if (state.lastError) setErrorMsg(state.lastError);
     });

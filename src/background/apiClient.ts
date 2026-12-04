@@ -95,9 +95,11 @@ export async function apiFetch<T>(
     ...options.headers,
   };
 
-  if (options.session?.uid && options.session?.accessToken) {
+  if (options.session?.uid) {
     headers['x-pm-uid'] = options.session.uid;
-    headers['Authorization'] = `Bearer ${options.session.accessToken}`;
+    if (options.session.accessToken) {
+      headers['Authorization'] = `Bearer ${options.session.accessToken}`;
+    }
   }
 
   let bodyStr: string | undefined;
