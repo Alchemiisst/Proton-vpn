@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --md-sys-color-surface: #111018;
+  --md-sys-color-surface-container-low: #171621;
+  --md-sys-color-surface-container: #1e1c2a;
+  --md-sys-color-surface-container-high: #282538;
+  --md-sys-color-surface-container-highest: #332f46;
+  --md-sys-color-on-surface: #ece9f6;
+  --md-sys-color-on-surface-variant: #b9b3cb;
+  --md-sys-color-outline: #6c6582;
+  --md-sys-color-outline-variant: #343045;
+
+  --md-sys-color-primary: #b9a6ff;
+  --md-sys-color-on-primary: #220f6b;
+  --md-sys-color-primary-container: #4930b8;
+  --md-sys-color-on-primary-container: #efeaff;
+
+  --md-sys-color-secondary: #c6c0dd;
+  --md-sys-color-on-secondary: #2e2942;
+  --md-sys-color-secondary-container: #322d48;
+  --md-sys-color-on-secondary-container: #e5e0fa;
+
+  --md-sys-color-tertiary: #6ee7b7;
+  --md-sys-color-on-tertiary: #043927;
+  --md-sys-color-tertiary-container: #0e4f39;
+  --md-sys-color-on-tertiary-container: #c7f9e5;
+
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #7a1c1c;
+  --md-sys-color-on-error-container: #ffdad6;
+
+  --md-sys-color-warning: #fcd34d;
+  --md-sys-color-warning-container: #4b380b;
+  --md-sys-color-on-warning-container: #fef0c7;
+
+  --md-sys-shape-xs: 4px;
+  --md-sys-shape-sm: 8px;
+  --md-sys-shape-md: 12px;
+  --md-sys-shape-lg: 16px;
+  --md-sys-shape-lg-inc: 20px;
+  --md-sys-shape-xl: 28px;
+  --md-sys-shape-xl-inc: 32px;
+  --md-sys-shape-full: 9999px;
+
+  --md-sys-motion-spatial-fast: 240ms cubic-bezier(0.34, 1.32, 0.64, 1);
+  --md-sys-motion-spatial-default: 340ms cubic-bezier(0.28, 1.24, 0.64, 1);
+  --md-sys-motion-effects-fast: 170ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --md-sys-color-surface: #fbf8ff;
+  --md-sys-color-surface-container-low: #f4f0fa;
+  --md-sys-color-surface-container: #ede8f5;
+  --md-sys-color-surface-container-high: #e6e0f0;
+  --md-sys-color-surface-container-highest: #ddd6ea;
+  --md-sys-color-on-surface: #1a1726;
+  --md-sys-color-on-surface-variant: #4b455d;
+  --md-sys-color-outline: #79728c;
+  --md-sys-color-outline-variant: #ccc5dc;
+
+  --md-sys-color-primary: #5b3ce6;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #e6deff;
+  --md-sys-color-on-primary-container: #1f0b6e;
+
+  --md-sys-color-secondary: #5e5773;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #e4def7;
+  --md-sys-color-on-secondary-container: #1d1831;
+
+  --md-sys-color-tertiary: #0f7a53;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #c6f6e2;
+  --md-sys-color-on-tertiary-container: #033a25;
+
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-warning: #926000;
+  --md-sys-color-warning-container: #fef0c7;
+  --md-sys-color-on-warning-container: #3d2600;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ext-popup-body {
+  width: 100%;
+  min-width: 320px;
+  max-width: 420px;
+  min-height: 580px;
+  margin: 0 auto;
+  overflow-x: hidden;
+}
+
+.ext-options-body,
+.ext-blocked-body,
+.ext-preview-body {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.font-mono-num {
+  font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* M3E Interactive State Layer + Focus Ring */
+.m3e-interactive {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform var(--md-sys-motion-spatial-fast),
+    border-radius var(--md-sys-motion-spatial-fast),
+    background-color var(--md-sys-motion-effects-fast),
+    color var(--md-sys-motion-effects-fast),
+    border-color var(--md-sys-motion-effects-fast);
+}
+
+.m3e-interactive:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.m3e-interactive:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+/* M3E Hero Connect CTA shape morphing */
+.m3e-hero-cta {
+  border-radius: var(--md-sys-shape-full);
+}
+
+.m3e-hero-cta[data-morphed="true"] {
+  border-radius: var(--md-sys-shape-lg-inc);
+}
+
+.m3e-hero-cta:active:not(:disabled) {
+  border-radius: var(--md-sys-shape-lg);
+}
+
+/* M3E Filter Chip shape morphing */
+.m3e-chip {
+  border-radius: var(--md-sys-shape-full);
+}
+
+.m3e-chip[data-selected="true"] {
+  border-radius: var(--md-sys-shape-md);
+}
+
+/* M3E Segmented Card Stack */
+.m3e-segment-item {
+  border-radius: 6px;
+}
+
+.m3e-segment-item:first-child {
+  border-top-left-radius: var(--md-sys-shape-lg-inc);
+  border-top-right-radius: var(--md-sys-shape-lg-inc);
+}
+
+.m3e-segment-item:last-child {
+  border-bottom-left-radius: var(--md-sys-shape-lg-inc);
+  border-bottom-right-radius: var(--md-sys-shape-lg-inc);
+}
+
+/* M3E Scallop Shield animation */
+@keyframes m3e-scallop-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.m3e-scallop-connecting {
+  animation: m3e-scallop-spin 6s linear infinite;
+}
+
+select,
+input[type="text"],
+input[type="search"] {
+  color: var(--md-sys-color-on-surface);
+  background-color: var(--md-sys-color-surface-container-highest);
+}
+
+select option {
+  color: var(--md-sys-color-on-surface);
+  background-color: var(--md-sys-color-surface-container-high);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3e-interactive,
+  .m3e-scallop-connecting {
+    animation: none !important;
+    transition: none !important;
+  }
+}

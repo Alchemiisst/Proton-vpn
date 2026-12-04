@@ -1,32 +1,25 @@
-# Session Handoff
+# Handoff — `proton-vpn-firefox`
 
-## 1. Goal
-Build a personal, clean-room, Firefox-native Manifest V3 port of the Proton VPN browser extension (`proton-vpn-firefox`) supporting real Proton accounts (Free & Plus), Desktop Firefox (140+, LibreWolf, Waterfox, Zen) and Firefox for Android (142+), with fail-closed Kill Switch, HTTPS-Only mode compatibility, sleep-wake timeout hardening, WebRTC/prefetch protection, split tunneling, automated tests, and an installable `.xpi` package.
+## 1. Current Objective & Phase
+Complete end-to-end build of the Firefox-native MV3 Proton VPN extension (`proton-vpn-firefox`) with Material 3 Expressive UI/UX, full real Proton API backend, automated test suite, `web-ext lint` validation, packaged `.xpi`, and live interactive workbench preview on `0.0.0.0:5173`. All 6 slices (S1–S6) are complete and verified.
 
-## 2. Current State
-- Branch: `arena/c33af077-proton-vpn`.
-- Phase M0 (`/Research` + `/Plan`) is complete and verified against primary sources (`ProtonVPN/proton-vpn-browser-extension` v1.3.12, MDN WebExtensions APIs, live npm registry versions).
-- Frozen contracts, file tree, 6-Rung Ladder decisions, and 6 atomic vertical slices (S1–S6) are persisted in `docs/plans/plan.md`, `docs/plans/assumptions.md`, and `docs/plans/build-ledger.md`.
-- Ready to begin Slice S1 (`package.json`, `vite.config.ts`, Firefox MV3 `manifest.json`, `docs/design/DESIGN.md`, icons, and `web-ext lint` pipeline) on user confirmation.
+## 2. Completed Milestones
+- **M0 (`60f89f1`)**: Verified Proton VPN v1.3.12 browser protocol, Firefox MV3 proxy/privacy/manifest APIs, Issue #25 / PR #27, and DNS Type 65 considerations; authored `docs/research/proton-vpn-firefox-port-research.md`, `docs/plans/assumptions.md`, `docs/plans/plan.md`.
+- **S1–S4**: Scaffolded Firefox MV3 manifest (`gecko >= 140`, `gecko_android >= 142`, `data_collection_permissions`), generated square PNG icons (`16..128px`) and SVG state icons, implemented pure domain core, Proton API client, session-fork auth + content relay, server/load cache, half-life token renewal, WebRTC/prefetch privacy guard, `proxy.onRequest` engine with 15s hydration barrier and fail-closed `127.0.0.1:9` Kill Switch, and persisted state machine.
+- **S5**: Built full Material 3 Expressive (M3E) UI across Popup, Options, Kill-Switch Blocked interstitial, and Interactive Preview Workbench (`src/ui/preview/PreviewApp.tsx`) with Dark/Light themes, shape-morphing hero & filter chips, 8-scallop status emblem, and live `proxy.onRequest` URL evaluator.
+- **S6**: Passed `npm run verify` (`tsc --noEmit`, 17/17 Vitest tests, Vite 8 + esbuild MV3 build, `web-ext lint` with 0 errors / 0 notices) and `npm run pack:firefox` (`web-ext-artifacts/proton-vpn-firefox-1.0.0.xpi`); launched live preview on `0.0.0.0:5173`; updated `README.md`, `docs/plans/build-ledger.md`, and Codex Index.
 
-## 3. Active Files
-- `docs/research/proton-vpn-firefox-port-research.md`
-- `docs/plans/plan.md`
-- `docs/plans/assumptions.md`
-- `docs/plans/build-ledger.md`
-- `docs/handoff/handoff.md`
-- `docs/system/INDEX.md`
-- `docs/system/index.json`
+## 3. Running Services & Verification Commands
+- **Live Preview Server**: Running via `start_process` (`npm run dev`, `0.0.0.0:5173`, `allowedHosts: true` for `.e2b.app`).
+- **Full Verification**: `npm run verify && npm run pack:firefox`
+- **Installable Artifact**: `web-ext-artifacts/proton-vpn-firefox-1.0.0.xpi` (plus unpacked `dist-firefox/manifest.json` for `about:debugging`).
 
-## 4. Changes Made
-- Completed multi-source research crawl covering Proton VPN's browser proxy protocol (session-fork auth, `vpn/v2/logicals`, `vpn/v1/browser/token`, HTTPS proxy ports 4443–4454 / 443 Secure Core) and Firefox MV3 APIs (`proxy.onRequest`, `ProxyInfo.proxyAuthorizationHeader`, `webRequest.onAuthRequired`, `privacy.network`, `browser_specific_settings` for Desktop + Android).
-- Wrote `docs/research/proton-vpn-firefox-port-research.md`.
-- Wrote `docs/plans/assumptions.md`, `docs/plans/plan.md`, and `docs/plans/build-ledger.md`.
-- Updated `docs/handoff/handoff.md` and refreshed `docs/system/INDEX.md` + `docs/system/index.json`.
+## 4. Next Steps (User-Side Real Firefox Verification)
+1. Load `dist-firefox/manifest.json` in Firefox via `about:debugging#/runtime/this-firefox` (or sign `dist-firefox` via `web-ext sign --channel unlisted` for Release Firefox / Firefox for Android 142+).
+2. Sign in with a real Proton Free or Plus account via `account.proton.me/authorize` and verify IP change on `https://ip.me` and WebRTC check on `https://browserleaks.com/webrtc`.
+3. Optionally configure `network.trr.mode = 3` in `about:config` for full DNS-over-HTTPS leak protection.
 
-## 5. Failed Attempts
-- None.
-
-## 6. Specific Next Steps
-- Start Slice S1: initialize the Vite 8 + TypeScript + React 19 + Tailwind 4 + `web-ext` extension skeleton, author `docs/design/DESIGN.md`, generate crisp icons, and verify `npm run build && npx web-ext lint --source-dir dist-firefox`.
-- Continue through Slices S2–S6 autonomously once the user gives the go-ahead (or adjusts any assumption in `docs/plans/assumptions.md`).
+## 5. Dead Ends & Lessons Learned
+- `web-ext` / Firefox MV3 `data_collection_permissions` requires `gecko.strict_min_version >= 140.0` and `gecko_android.strict_min_version >= 142.0`; enforced in `public/manifest.json`.
+- Preview-only Vite chunks (`index.html`, `preview-*.js`) are filtered out in `scripts/build-extension.mjs` so the shipped `.xpi` stays strictly extension-only.
+- Floating bottom nav in `PopupApp.tsx` uses `sticky bottom-3 mx-auto` instead of `fixed` so it stays cleanly inside both the Firefox popup viewport and the embedded desktop/Android preview frames.

@@ -1,14 +1,11 @@
-# Build Ledger: Proton VPN Port for Firefox
+# Build Ledger — `proton-vpn-firefox`
 
-Target Tier: T2 Product (Firefox-native MV3 Extension + .xpi Package + Interactive Preview)
-Plan Reference: `docs/plans/plan.md`
-
-## Milestones
-
-- [x] **M0: Research & Architectural Plan** — Deep primary-source verification of Proton VPN browser proxy protocol, Firefox MV3 proxy/auth/privacy APIs, and slice-by-slice blueprint (`docs/research/proton-vpn-firefox-port-research.md`, `docs/plans/plan.md`).
-- [ ] **S1: Project Skeleton, Manifest, Design System & Icons** — Initialize Vite 8 + TypeScript + React 19 + Tailwind 4, Firefox MV3 manifest (`gecko` + `gecko_android`), `docs/design/DESIGN.md`, generated toolbar/state icons, and `web-ext lint` pipeline.
-- [ ] **S2: Pure Domain Core & Unit Tests** — Implement `types.ts`, `splitTunnel.ts` (domain/CIDR normalization & matching), `serverScore.ts` (port math, scoring, filtering), and green Vitest unit tests.
-- [ ] **S3: Proton API Client, Session-Fork Auth & Token Service** — Implement timeout-hardened `apiClient.ts`, `authService.ts`, `content/authRelay.ts`, `serverService.ts`, `tokenService.ts` (`browser.alarms`), and unit tests.
-- [ ] **S4: Firefox Proxy Engine, Kill Switch, Privacy Guard & State Machine** — Implement top-level MV3 event page, `proxy.onRequest`, startup hydration barrier, fail-closed `:9` kill switch, 407 `onAuthRequired` fallback, WebRTC/prefetch protection, and tests.
-- [ ] **S5: Extension UI (Popup, Options, Blocked Page) & Live Dev Preview** — Build responsive high-craft Popup, Options (Split Tunneling + Firefox DoH DNS checklist), Kill-Switch interstitial, and live interactive preview server on `0.0.0.0:5173`.
-- [ ] **S6: Packaging (`.xpi`), `web-ext lint`, Stress Test, Red-Team Critic & README** — Package installable Firefox extension, pass `web-ext lint` + full Vitest + typecheck + build, run `/BreakUI` & `/Critic`, and document local Desktop + Android install steps.
+| Milestone | Scope | Status | Verification Evidence |
+| --- | --- | --- | --- |
+| M0 | Deep research (`ProtonVPN/proton-vpn-browser-extension` v1.3.12 + Firefox MV3 APIs + DNS/HTTPS-Only quirks) & architectural plan | Done | `docs/research/proton-vpn-firefox-port-research.md`, `docs/plans/plan.md`, commit `60f89f1` |
+| S1 | Scaffold MV3 manifest (`gecko >= 140`, `gecko_android >= 142`), Vite 8 + React 19 + Tailwind v4 + TypeScript 7 + esbuild + generated PNG/SVG icon set | Done | `npm install` (386 pkgs, exit 0), `public/manifest.json`, `scripts/build-extension.mjs` |
+| S2 | Pure domain core (`config`, `types`, `splitTunnel`, `serverScore`, `storage`) | Done | `tests/splitTunnel.test.ts` (6/6), `tests/serverScore.test.ts` (3/3) |
+| S3 | Proton API client (`20s` timeout, `Retry-After`), Session Fork auth + `content/authRelay.ts`, `logicals`/`loads` cache, half-life `browser/token` renewal | Done | `tests/authService.test.ts` (2/2), strict `tsc --noEmit` |
+| S4 | Firefox MV3 Event Page (`proxy.onRequest` + 15s hydration barrier + fail-closed `127.0.0.1:9` Kill Switch + capped `onAuthRequired` + WebRTC/prefetch privacy guard + state machine) | Done | `tests/proxyEngine.test.ts` (5/5), `tests/stateMachine.test.ts` (1/1) |
+| S5 | Material 3 Expressive UI/UX (Popup, Options, Blocked interstitial, Interactive Preview Workbench with live `proxy.onRequest` inspector, Dark/Light themes) | Done | Vite dev server live on `0.0.0.0:5173`, HTTP 200 on all 6 routes, `/Critic` fixes applied |
+| S6 | Full verification, `web-ext lint` (0 errors, 0 notices), packaged `.xpi` (`147 KB`), refreshed README, handoff & Codex Index | Done | `npm run verify && npm run pack:firefox` green; `web-ext-artifacts/proton-vpn-firefox-1.0.0.xpi` |

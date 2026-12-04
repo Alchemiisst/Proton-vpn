@@ -1,99 +1,323 @@
 {
-  "generated_at": "2026-12-04",
-  "branch": "arena/c33af077-proton-vpn",
-  "totals": {
-    "files": 8,
-    "lines": 813
-  },
-  "cards": [
+  "generated_at": "2026-12-04T14:49:36Z",
+  "repo": "Alchemiisst/Proton-vpn",
+  "file_count": 63,
+  "total_lines": 14013,
+  "files": [
     {
-      "path": "README.md",
-      "lines": 1,
-      "sha": "a8ad2ca3",
-      "role": "Project title header for Proton-vpn.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": []
+      "path": ".gitignore",
+      "lines": 9,
+      "binary": false
     },
     {
       "path": "AGENTS.md",
       "lines": 28,
-      "sha": "8158ae52",
-      "role": "Agent operating guide referencing system docs and workspace folder rules.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": [
-        "docs/system/COMMANDS.md",
-        "docs/system/INDEX.md",
-        "docs/system/index.json",
-        "docs/handoff/handoff.md"
-      ]
+      "binary": false
     },
     {
-      "path": "docs/system/COMMANDS.md",
-      "lines": 311,
-      "sha": "13e6b835",
-      "role": "Verbatim command playbooks for all slash commands.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": []
+      "path": "README.md",
+      "lines": 72,
+      "binary": false
     },
     {
-      "path": "docs/research/proton-vpn-firefox-port-research.md",
-      "lines": 203,
-      "sha": "a6175fa7",
-      "role": "Multi-source research brief on Proton VPN browser proxy protocol, Firefox MV3 APIs, known issues, and architecture options.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": [
-        "https://github.com/ProtonVPN/proton-vpn-browser-extension",
-        "https://account.proton.me/api/vpn/v2/logicals",
-        "https://account.proton.me/api/vpn/v1/browser/token"
-      ]
+      "path": "blocked.html",
+      "lines": 12,
+      "binary": false
     },
     {
-      "path": "docs/plans/plan.md",
-      "lines": 213,
-      "sha": "e0d46e5f",
-      "role": "Full architectural plan, 6-Rung Ladder evaluation, frozen contracts, file map, and 6 atomic slices (S1-S6).",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": []
+      "path": "index.html",
+      "lines": 12,
+      "binary": false
+    },
+    {
+      "path": "options.html",
+      "lines": 12,
+      "binary": false
+    },
+    {
+      "path": "package-lock.json",
+      "lines": 6604,
+      "binary": false
+    },
+    {
+      "path": "package.json",
+      "lines": 36,
+      "binary": false
+    },
+    {
+      "path": "popup.html",
+      "lines": 12,
+      "binary": false
+    },
+    {
+      "path": "tsconfig.json",
+      "lines": 19,
+      "binary": false
+    },
+    {
+      "path": "vite.config.ts",
+      "lines": 31,
+      "binary": false
+    },
+    {
+      "path": "assets/icon-master.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "assets/icon-square.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "docs/design/ASSET_STYLE.md",
+      "lines": 14,
+      "binary": false
+    },
+    {
+      "path": "docs/design/DESIGN.md",
+      "lines": 91,
+      "binary": false
+    },
+    {
+      "path": "docs/handoff/handoff.md",
+      "lines": 25,
+      "binary": false
     },
     {
       "path": "docs/plans/assumptions.md",
       "lines": 11,
-      "sha": "e66639c2",
-      "role": "Recorded architectural assumptions for the Firefox-native Proton VPN port.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": []
+      "binary": false
     },
     {
       "path": "docs/plans/build-ledger.md",
-      "lines": 14,
-      "sha": "3683a452",
-      "role": "Milestone execution ledger tracking M0 and Slices S1-S6.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": []
+      "lines": 11,
+      "binary": false
     },
     {
-      "path": "docs/handoff/handoff.md",
+      "path": "docs/plans/plan.md",
+      "lines": 213,
+      "binary": false
+    },
+    {
+      "path": "docs/research/proton-vpn-firefox-port-research.md",
+      "lines": 203,
+      "binary": false
+    },
+    {
+      "path": "docs/system/COMMANDS.md",
+      "lines": 311,
+      "binary": false
+    },
+    {
+      "path": "public/manifest.json",
+      "lines": 72,
+      "binary": false
+    },
+    {
+      "path": "public/icons/icon-128.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-16.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-32.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-48.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/icon-96.png",
+      "lines": 0,
+      "binary": true
+    },
+    {
+      "path": "public/icons/state-blocked.svg",
+      "lines": 5,
+      "binary": false
+    },
+    {
+      "path": "public/icons/state-connected.svg",
+      "lines": 5,
+      "binary": false
+    },
+    {
+      "path": "public/icons/state-idle.svg",
+      "lines": 6,
+      "binary": false
+    },
+    {
+      "path": "scripts/build-extension.mjs",
+      "lines": 66,
+      "binary": false
+    },
+    {
+      "path": "src/config.ts",
       "lines": 32,
-      "sha": "8d142b73",
-      "role": "Six-section session handoff ledger tracking state and next steps.",
-      "exports": [],
-      "imports_from": [],
-      "imported_by": [],
-      "touchpoints": []
+      "binary": false
+    },
+    {
+      "path": "src/background/apiClient.ts",
+      "lines": 207,
+      "binary": false
+    },
+    {
+      "path": "src/background/authService.ts",
+      "lines": 259,
+      "binary": false
+    },
+    {
+      "path": "src/background/index.ts",
+      "lines": 131,
+      "binary": false
+    },
+    {
+      "path": "src/background/privacyGuard.ts",
+      "lines": 90,
+      "binary": false
+    },
+    {
+      "path": "src/background/proxyEngine.ts",
+      "lines": 240,
+      "binary": false
+    },
+    {
+      "path": "src/background/serverService.ts",
+      "lines": 121,
+      "binary": false
+    },
+    {
+      "path": "src/background/stateMachine.ts",
+      "lines": 541,
+      "binary": false
+    },
+    {
+      "path": "src/background/tokenService.ts",
+      "lines": 121,
+      "binary": false
+    },
+    {
+      "path": "src/content/authRelay.ts",
+      "lines": 70,
+      "binary": false
+    },
+    {
+      "path": "src/shared/browserApi.ts",
+      "lines": 521,
+      "binary": false
+    },
+    {
+      "path": "src/shared/serverScore.ts",
+      "lines": 230,
+      "binary": false
+    },
+    {
+      "path": "src/shared/splitTunnel.ts",
+      "lines": 209,
+      "binary": false
+    },
+    {
+      "path": "src/shared/storage.ts",
+      "lines": 78,
+      "binary": false
+    },
+    {
+      "path": "src/shared/types.ts",
+      "lines": 167,
+      "binary": false
+    },
+    {
+      "path": "src/ui/styles.css",
+      "lines": 225,
+      "binary": false
+    },
+    {
+      "path": "src/ui/blocked/BlockedApp.tsx",
+      "lines": 170,
+      "binary": false
+    },
+    {
+      "path": "src/ui/blocked/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "src/ui/components/CountryBadge.tsx",
+      "lines": 24,
+      "binary": false
+    },
+    {
+      "path": "src/ui/components/M3ESwitch.tsx",
+      "lines": 51,
+      "binary": false
+    },
+    {
+      "path": "src/ui/components/ScallopShield.tsx",
+      "lines": 86,
+      "binary": false
+    },
+    {
+      "path": "src/ui/options/OptionsApp.tsx",
+      "lines": 486,
+      "binary": false
+    },
+    {
+      "path": "src/ui/options/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "src/ui/popup/PopupApp.tsx",
+      "lines": 1161,
+      "binary": false
+    },
+    {
+      "path": "src/ui/popup/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "src/ui/preview/PreviewApp.tsx",
+      "lines": 339,
+      "binary": false
+    },
+    {
+      "path": "src/ui/preview/main.tsx",
+      "lines": 10,
+      "binary": false
+    },
+    {
+      "path": "tests/authService.test.ts",
+      "lines": 97,
+      "binary": false
+    },
+    {
+      "path": "tests/proxyEngine.test.ts",
+      "lines": 140,
+      "binary": false
+    },
+    {
+      "path": "tests/serverScore.test.ts",
+      "lines": 120,
+      "binary": false
+    },
+    {
+      "path": "tests/splitTunnel.test.ts",
+      "lines": 84,
+      "binary": false
+    },
+    {
+      "path": "tests/stateMachine.test.ts",
+      "lines": 93,
+      "binary": false
     }
   ]
 }

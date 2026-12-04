@@ -1,44 +1,70 @@
-# Codebase Card Catalog
+# Codex Index — `proton-vpn-firefox`
 
-Generated: 2026-12-04
-Branch: `arena/c33af077-proton-vpn`
-Totals: 8 cataloged files, 813 lines (excluding index self-files).
+- Generated: `2026-12-04T14:49:36Z`
+- Tracked source/doc/asset files: **63** (14013 text lines)
 
-## Root Shelf
-
-| File | Lines | SHA | Role |
-|---|---:|---|---|
-| `README.md` | 1 | `a8ad2ca3` | Project title header for `Proton-vpn`. |
-| `AGENTS.md` | 28 | `8158ae52` | Agent operating guide referencing system docs and workspace folder rules. |
-
-## `docs/system/` Shelf
-
-| File | Lines | SHA | Role |
-|---|---:|---|---|
-| `docs/system/COMMANDS.md` | 311 | `13e6b835` | Verbatim command playbooks for all slash commands. |
-
-## `docs/research/` Shelf
-
-| File | Lines | SHA | Role |
-|---|---:|---|---|
-| `docs/research/proton-vpn-firefox-port-research.md` | 203 | `a6175fa7` | Multi-source research brief on Proton VPN browser proxy protocol, Firefox MV3 APIs, known issues, and architecture options. |
-
-## `docs/plans/` Shelf
-
-| File | Lines | SHA | Role |
-|---|---:|---|---|
-| `docs/plans/plan.md` | 213 | `e0d46e5f` | Full architectural plan, 6-Rung Ladder evaluation, frozen contracts, file map, and 6 atomic slices (S1–S6). |
-| `docs/plans/assumptions.md` | 11 | `e66639c2` | Recorded architectural assumptions for the Firefox-native Proton VPN port. |
-| `docs/plans/build-ledger.md` | 14 | `3683a452` | Milestone execution ledger tracking M0 and Slices S1–S6. |
-
-## `docs/handoff/` Shelf
-
-| File | Lines | SHA | Role |
-|---|---:|---|---|
-| `docs/handoff/handoff.md` | 32 | `8d142b73` | Six-section session handoff ledger tracking state and next steps. |
-
-## Summary
-
-- Source code files: 0 (awaiting Slice S1)
-- Orphan files: none
-- Circular imports: none
+| Path | Lines |
+| --- | ---: |
+| `.gitignore` | 9 |
+| `AGENTS.md` | 28 |
+| `README.md` | 72 |
+| `blocked.html` | 12 |
+| `index.html` | 12 |
+| `options.html` | 12 |
+| `package-lock.json` | 6604 |
+| `package.json` | 36 |
+| `popup.html` | 12 |
+| `tsconfig.json` | 19 |
+| `vite.config.ts` | 31 |
+| `assets/icon-master.png` | binary |
+| `assets/icon-square.png` | binary |
+| `docs/design/ASSET_STYLE.md` | 14 |
+| `docs/design/DESIGN.md` | 91 |
+| `docs/handoff/handoff.md` | 25 |
+| `docs/plans/assumptions.md` | 11 |
+| `docs/plans/build-ledger.md` | 11 |
+| `docs/plans/plan.md` | 213 |
+| `docs/research/proton-vpn-firefox-port-research.md` | 203 |
+| `docs/system/COMMANDS.md` | 311 |
+| `public/manifest.json` | 72 |
+| `public/icons/icon-128.png` | binary |
+| `public/icons/icon-16.png` | binary |
+| `public/icons/icon-32.png` | binary |
+| `public/icons/icon-48.png` | binary |
+| `public/icons/icon-96.png` | binary |
+| `public/icons/state-blocked.svg` | 5 |
+| `public/icons/state-connected.svg` | 5 |
+| `public/icons/state-idle.svg` | 6 |
+| `scripts/build-extension.mjs` | 66 |
+| `src/config.ts` | 32 |
+| `src/background/apiClient.ts` | 207 |
+| `src/background/authService.ts` | 259 |
+| `src/background/index.ts` | 131 |
+| `src/background/privacyGuard.ts` | 90 |
+| `src/background/proxyEngine.ts` | 240 |
+| `src/background/serverService.ts` | 121 |
+| `src/background/stateMachine.ts` | 541 |
+| `src/background/tokenService.ts` | 121 |
+| `src/content/authRelay.ts` | 70 |
+| `src/shared/browserApi.ts` | 521 |
+| `src/shared/serverScore.ts` | 230 |
+| `src/shared/splitTunnel.ts` | 209 |
+| `src/shared/storage.ts` | 78 |
+| `src/shared/types.ts` | 167 |
+| `src/ui/styles.css` | 225 |
+| `src/ui/blocked/BlockedApp.tsx` | 170 |
+| `src/ui/blocked/main.tsx` | 10 |
+| `src/ui/components/CountryBadge.tsx` | 24 |
+| `src/ui/components/M3ESwitch.tsx` | 51 |
+| `src/ui/components/ScallopShield.tsx` | 86 |
+| `src/ui/options/OptionsApp.tsx` | 486 |
+| `src/ui/options/main.tsx` | 10 |
+| `src/ui/popup/PopupApp.tsx` | 1161 |
+| `src/ui/popup/main.tsx` | 10 |
+| `src/ui/preview/PreviewApp.tsx` | 339 |
+| `src/ui/preview/main.tsx` | 10 |
+| `tests/authService.test.ts` | 97 |
+| `tests/proxyEngine.test.ts` | 140 |
+| `tests/serverScore.test.ts` | 120 |
+| `tests/splitTunnel.test.ts` | 84 |
+| `tests/stateMachine.test.ts` | 93 |

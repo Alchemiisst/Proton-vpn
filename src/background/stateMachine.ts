@@ -1,0 +1,541 @@
+import { ALARM_NAMES, LOADS_REFRESH_INTERVAL_MINUTES } from '../config';
+import { pickFastestTarget, toProxyTarget } from '../shared/serverScore';
+import { readStored, writeStored } from '../shared/storage';
+import {
+  DEFAULT_SETTINGS,
+  type ExtensionSettings,
+  type ForkPayload,
+  type ForkRelayResult,
+  type LogicalServer,
+  type ProtonSession,
+  type ProxyTarget,
+  type RuntimeMessage,
+  type VpnPublicState,
+  type VpnStatus,
+} from '../shared/types';
+import {
+  consumeFork,
+  createAuthorizeUrl,
+  readSession,
+  revokeRemoteSession,
+} from './authService';
+import {
+  applyPrivacyProtections,
+  checkExtensionPermissions,
+  detectProxyConflict,
+} from './privacyGuard';
+import {
+  clearLogicalsCache,
+  fetchLogicalServers,
+  readCachedLogicals,
+  refreshServerLoads,
+} from './serverService';
+import {
+  clearProxyCredentials,
+  getCachedCredentialsSync,
+  getOrFetchProxyCredentials,
+  hydrateCredentials,
+} from './tokenService';
+
+const STATE_STORAGE_KEY = 'proton_vpn_state_v1';
+const MAX_RECENTS = 6;
+
+interface PersistedState {
+  status: VpnStatus;
+  activeTarget: ProxyTarget | null;
+  lastTarget: ProxyTarget | null;
+  connectedSince: number | null;
+  settings: ExtensionSettings;
+  recentLogicalIds: string[];
+  wasProtectedBeforeError: boolean;
+  lastError: string | null;
+}
+
+export interface StateMachineDeps {
+  fetchImpl?: typeof fetch;
+  openTab?: (url: string) => Promise<void>;
+  notify?: (title: string, message: string) => Promise<void>;
+  updateActionBadge?: (status: VpnStatus, countryCode?: string) => Promise<void>;
+}
+
+function getBrowser(): typeof browser | undefined {
+  return (globalThis as { browser?: typeof browser }).browser;
+}
+
+async function defaultOpenTab(url: string): Promise<void> {
+  const b = getBrowser();
+  if (b?.tabs?.create) {
+    await b.tabs.create({ url });
+  }
+}
+
+async function defaultNotify(title: string, message: string): Promise<void> {
+  const b = getBrowser();
+  if (!b?.notifications?.create) return;
+  try {
+    await b.notifications.create({
+      type: 'basic',
+      iconUrl: 'icons/icon-128.png',
+      title,
+      message,
+    });
+  } catch {
+    // Non-fatal on platforms without notification permission
+  }
+}
+
+async function defaultUpdateActionBadge(status: VpnStatus, countryCode?: string): Promise<void> {
+  const b = getBrowser();
+  if (!b?.action) return;
+
+  try {
+    if (status === 'connected') {
+      await b.action.setBadgeText({ text: countryCode ?? 'ON' });
+      await b.action.setBadgeBackgroundColor({ color: '#0E4F39' });
+      await b.action.setBadgeTextColor?.({ color: '#C7F9E5' });
+      await b.action.setIcon({ path: 'icons/state-connected.svg' });
+    } else if (status === 'kill_switch') {
+      await b.action.setBadgeText({ text: 'BLK' });
+      await b.action.setBadgeBackgroundColor({ color: '#7A1C1C' });
+      await b.action.setBadgeTextColor?.({ color: '#FFDAD6' });
+      await b.action.setIcon({ path: 'icons/state-blocked.svg' });
+    } else if (status === 'connecting') {
+      await b.action.setBadgeText({ text: '...' });
+      await b.action.setBadgeBackgroundColor({ color: '#4930B8' });
+      await b.action.setBadgeTextColor?.({ color: '#EFEAFF' });
+      await b.action.setIcon({ path: 'icons/state-idle.svg' });
+    } else {
+      await b.action.setBadgeText({ text: '' });
+      await b.action.setIcon({ path: 'icons/state-idle.svg' });
+    }
+  } catch {
+    // Some Android Firefox builds ignore SVG action icons; fallback cleanly
+  }
+}
+
+function mergeSettings(raw: Partial<ExtensionSettings> | undefined): ExtensionSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    splitTunnel: {
+      ...DEFAULT_SETTINGS.splitTunnel,
+      ...(raw?.splitTunnel ?? {}),
+      rules: Array.isArray(raw?.splitTunnel?.rules) ? raw.splitTunnel.rules : [],
+    },
+  };
+}
+
+export function createVpnStateMachine(deps: StateMachineDeps = {}) {
+  const openTab = deps.openTab ?? defaultOpenTab;
+  const notify = deps.notify ?? defaultNotify;
+  const updateActionBadge = deps.updateActionBadge ?? defaultUpdateActionBadge;
+
+  let session: ProtonSession | null = null;
+  let status: VpnStatus = 'logged_out';
+  let activeTarget: ProxyTarget | null = null;
+  let lastTarget: ProxyTarget | null = null;
+  let connectedSince: number | null = null;
+  let lastError: string | null = null;
+  let settings: ExtensionSettings = mergeSettings(undefined);
+  let recentLogicalIds: string[] = [];
+  let proxyConflictWarning: string | null = null;
+  let wasProtectedBeforeError = false;
+
+  async function persist(): Promise<void> {
+    const payload: PersistedState = {
+      status,
+      activeTarget,
+      lastTarget,
+      connectedSince,
+      settings,
+      recentLogicalIds,
+      wasProtectedBeforeError,
+      lastError,
+    };
+    await writeStored(STATE_STORAGE_KEY, payload, 'local');
+  }
+
+  function getPublicState(): VpnPublicState {
+    const creds = getCachedCredentialsSync();
+    return {
+      status,
+      session: session
+        ? {
+            uid: session.uid,
+            username: session.username,
+            planName: session.planName,
+            maxTier: session.maxTier,
+          }
+        : null,
+      activeTarget,
+      lastTarget,
+      lastError,
+      connectedSince,
+      credentialsExpiresAt: creds?.expiresAt ?? null,
+      settings,
+      recentLogicalIds,
+      proxyConflictWarning,
+      wasProtectedBeforeError,
+    };
+  }
+
+  function getEngineSnapshot() {
+    return {
+      status,
+      activeTarget,
+      settings,
+    };
+  }
+
+  async function syncVisuals(): Promise<void> {
+    await updateActionBadge(status, activeTarget?.exitCountry);
+    await applyPrivacyProtections(status === 'connected', settings);
+    const b = getBrowser();
+    if (b?.runtime?.sendMessage) {
+      b.runtime.sendMessage({ type: 'STATE_UPDATED', state: getPublicState() }).catch(() => undefined);
+    }
+  }
+
+  function recordRecent(logicalId: string): void {
+    recentLogicalIds = [
+      logicalId,
+      ...recentLogicalIds.filter((id) => id !== logicalId),
+    ].slice(0, MAX_RECENTS);
+  }
+
+  async function hydrate(): Promise<VpnPublicState> {
+    const [storedState, storedSession, , conflict] = await Promise.all([
+      readStored<PersistedState>(STATE_STORAGE_KEY, 'local'),
+      readSession(),
+      hydrateCredentials(),
+      detectProxyConflict(),
+    ]);
+
+    session = storedSession;
+    proxyConflictWarning = conflict;
+    settings = mergeSettings(storedState?.settings);
+    recentLogicalIds = Array.isArray(storedState?.recentLogicalIds)
+      ? storedState.recentLogicalIds
+      : [];
+    lastTarget = storedState?.lastTarget ?? null;
+    wasProtectedBeforeError = storedState?.wasProtectedBeforeError ?? false;
+
+    if (!session) {
+      status = 'logged_out';
+      activeTarget = null;
+      connectedSince = null;
+      wasProtectedBeforeError = false;
+      lastError = null;
+    } else if (storedState?.status === 'kill_switch') {
+      status = 'kill_switch';
+      activeTarget = null;
+      lastError = storedState.lastError ?? 'Kill Switch active: browser traffic is blocked.';
+    } else if (storedState?.status === 'connected' && storedState.activeTarget) {
+      status = 'connected';
+      activeTarget = storedState.activeTarget;
+      connectedSince = storedState.connectedSince ?? Date.now();
+      wasProtectedBeforeError = true;
+      lastError = null;
+      // Ensure credentials are still warm in background
+      getOrFetchProxyCredentials({ fetchImpl: deps.fetchImpl }).catch((err) =>
+        handleConnectionError(err),
+      );
+    } else {
+      status = 'disconnected';
+      activeTarget = null;
+      connectedSince = null;
+      lastError = null;
+    }
+
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function handleConnectionError(error: unknown): Promise<VpnPublicState> {
+    const message =
+      error instanceof Error ? error.message : 'Proton VPN connection interrupted.';
+    lastError = message;
+    activeTarget = null;
+    connectedSince = null;
+
+    if (settings.killSwitch && wasProtectedBeforeError) {
+      status = 'kill_switch';
+      if (settings.notifications) {
+        await notify(
+          'Proton VPN Kill Switch Active',
+          'Connection dropped. Browser traffic is blocked to prevent IP leaks.',
+        );
+      }
+    } else {
+      status = session ? 'error' : 'logged_out';
+    }
+
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function connect(options: { logicalId?: string; country?: string } = {}): Promise<VpnPublicState> {
+    if (!session) {
+      status = 'logged_out';
+      lastError = 'Sign in with your Proton account before connecting.';
+      await persist();
+      return getPublicState();
+    }
+
+    status = 'connecting';
+    lastError = null;
+    proxyConflictWarning = await detectProxyConflict();
+    await persist();
+    await syncVisuals();
+
+    try {
+      const [cache] = await Promise.all([
+        fetchLogicalServers({ fetchImpl: deps.fetchImpl }),
+        getOrFetchProxyCredentials({ fetchImpl: deps.fetchImpl }),
+      ]);
+
+      let target: ProxyTarget | null = null;
+      if (options.logicalId) {
+        const matched = cache.logicals.find((l) => l.ID === options.logicalId);
+        if (matched && matched.Tier <= session.maxTier) {
+          target = toProxyTarget(matched);
+        }
+      }
+
+      if (!target) {
+        target = pickFastestTarget(cache.logicals, {
+          maxTier: session.maxTier,
+          secureCore: settings.secureCore && session.maxTier >= 2,
+          country: options.country,
+        });
+      }
+
+      if (!target) {
+        throw new Error(
+          'No available Proton VPN server matched your plan and filter settings.',
+        );
+      }
+
+      activeTarget = target;
+      lastTarget = target;
+      connectedSince = Date.now();
+      wasProtectedBeforeError = true;
+      status = 'connected';
+      lastError = null;
+      recordRecent(target.logicalId);
+
+      const b = getBrowser();
+      b?.alarms?.create(ALARM_NAMES.REFRESH_LOADS, {
+        periodInMinutes: LOADS_REFRESH_INTERVAL_MINUTES,
+      });
+
+      await persist();
+      await syncVisuals();
+
+      if (settings.notifications) {
+        await notify(
+          'Proton VPN Connected',
+          `Protected via ${target.name}${target.city ? ` (${target.city})` : ''}`,
+        );
+      }
+
+      return getPublicState();
+    } catch (error) {
+      return handleConnectionError(error);
+    }
+  }
+
+  async function disconnect(): Promise<VpnPublicState> {
+    activeTarget = null;
+    connectedSince = null;
+    wasProtectedBeforeError = false;
+    lastError = null;
+    status = session ? 'disconnected' : 'logged_out';
+
+    const b = getBrowser();
+    await b?.alarms?.clear(ALARM_NAMES.REFRESH_LOADS).catch(() => undefined);
+
+    await persist();
+    await syncVisuals();
+
+    if (settings.notifications && session) {
+      await notify('Proton VPN Disconnected', 'Browser traffic is now routed directly.');
+    }
+
+    return getPublicState();
+  }
+
+  async function reconnect(): Promise<VpnPublicState> {
+    return connect({
+      logicalId: lastTarget?.logicalId,
+      country: lastTarget?.exitCountry,
+    });
+  }
+
+  async function startSignIn(): Promise<{ ok: true; authorizeUrl: string }> {
+    const { url } = await createAuthorizeUrl();
+    await openTab(url);
+    return { ok: true, authorizeUrl: url };
+  }
+
+  async function handleForkRelay(
+    payload: ForkPayload,
+    token?: string,
+  ): Promise<ForkRelayResult> {
+    const base = token ? { token } : {};
+    try {
+      session = await consumeFork(payload, deps.fetchImpl);
+      status = 'disconnected';
+      lastError = null;
+      wasProtectedBeforeError = false;
+      await persist();
+      await syncVisuals();
+
+      // Warm server list in background
+      fetchLogicalServers({ forceRefresh: true, fetchImpl: deps.fetchImpl }).catch(() => undefined);
+
+      return {
+        ...base,
+        type: 'success',
+        payload: {
+          title: 'Signed in to Proton VPN for Firefox',
+          message: 'Open the Proton VPN toolbar icon to connect.',
+        },
+      };
+    } catch (error) {
+      return {
+        ...base,
+        type: 'error',
+        payload: {
+          message: error instanceof Error ? error.message : 'Sign-in failed.',
+        },
+      };
+    }
+  }
+
+  async function signOut(): Promise<VpnPublicState> {
+    await revokeRemoteSession(deps.fetchImpl);
+    await clearProxyCredentials();
+    await clearLogicalsCache();
+    session = null;
+    activeTarget = null;
+    lastTarget = null;
+    connectedSince = null;
+    wasProtectedBeforeError = false;
+    lastError = null;
+    recentLogicalIds = [];
+    status = 'logged_out';
+
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function updateSettings(patch: Partial<ExtensionSettings>): Promise<VpnPublicState> {
+    settings = mergeSettings({
+      ...settings,
+      ...patch,
+      splitTunnel: patch.splitTunnel
+        ? { ...settings.splitTunnel, ...patch.splitTunnel }
+        : settings.splitTunnel,
+    });
+
+    // If kill switch was manually turned off while active, lift the block cleanly
+    if (patch.killSwitch === false && status === 'kill_switch') {
+      status = session ? 'disconnected' : 'logged_out';
+      wasProtectedBeforeError = false;
+      lastError = null;
+    }
+
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
+  async function getServers(forceRefresh = false): Promise<{ servers: LogicalServer[]; cachedAt: number }> {
+    if (!session) {
+      return { servers: [], cachedAt: 0 };
+    }
+    const cache = await fetchLogicalServers({ forceRefresh, fetchImpl: deps.fetchImpl });
+    return { servers: cache.logicals, cachedAt: cache.cachedAt };
+  }
+
+  async function handleAlarm(alarmName: string): Promise<void> {
+    if (!session) return;
+    if (alarmName === ALARM_NAMES.RENEW_CREDENTIALS && status === 'connected') {
+      try {
+        await getOrFetchProxyCredentials({ forceRefresh: true, fetchImpl: deps.fetchImpl });
+      } catch (err) {
+        await handleConnectionError(err);
+      }
+    } else if (alarmName === ALARM_NAMES.REFRESH_LOADS && status === 'connected') {
+      await refreshServerLoads(deps.fetchImpl).catch(() => undefined);
+    }
+  }
+
+  async function handleBrowserStartup(): Promise<void> {
+    await hydrate();
+    if (session && settings.autoConnect && status === 'disconnected') {
+      await connect({
+        logicalId: lastTarget?.logicalId,
+        country: lastTarget?.exitCountry,
+      });
+    }
+  }
+
+  async function handleMessage(message: RuntimeMessage): Promise<unknown> {
+    switch (message.type) {
+      case 'GET_STATE':
+        return getPublicState();
+      case 'START_SIGN_IN':
+        return startSignIn();
+      case 'SIGN_OUT':
+        return signOut();
+      case 'GET_SERVERS': {
+        const cached = !message.forceRefresh ? await readCachedLogicals() : null;
+        if (cached && cached.logicals.length > 0 && Date.now() - cached.cachedAt < 10 * 60 * 1000) {
+          return { servers: cached.logicals, cachedAt: cached.cachedAt };
+        }
+        return getServers(message.forceRefresh);
+      }
+      case 'CONNECT':
+        return connect({ logicalId: message.logicalId, country: message.country });
+      case 'DISCONNECT':
+        return disconnect();
+      case 'RECONNECT':
+        return reconnect();
+      case 'UPDATE_SETTINGS':
+        return updateSettings(message.patch);
+      case 'CHECK_PERMISSIONS':
+        return checkExtensionPermissions();
+      case 'SIMULATE_SLEEP_ERROR':
+        return handleConnectionError(
+          new Error('Simulated wake-from-sleep timeout: proxy credentials expired.'),
+        );
+      case 'PROTON_FORK_RELAY':
+        return handleForkRelay(message.payload, message.token);
+      default:
+        return getPublicState();
+    }
+  }
+
+  return {
+    hydrate,
+    getPublicState,
+    getEngineSnapshot,
+    connect,
+    disconnect,
+    reconnect,
+    startSignIn,
+    handleForkRelay,
+    signOut,
+    updateSettings,
+    getServers,
+    handleConnectionError,
+    handleAlarm,
+    handleBrowserStartup,
+    handleMessage,
+  };
+}

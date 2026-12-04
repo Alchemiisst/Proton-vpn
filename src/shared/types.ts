@@ -1,0 +1,167 @@
+export type VpnStatus =
+  | 'logged_out'
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'kill_switch'
+  | 'error';
+
+export type ThemeMode = 'dark' | 'light' | 'system';
+
+export interface ProtonSession {
+  uid: string;
+  accessToken: string;
+  refreshToken: string;
+  username?: string;
+  planName?: string;
+  maxTier: 0 | 1 | 2;
+  persistent?: boolean;
+  savedAt: number;
+}
+
+export interface ProxyCredentials {
+  username: string;
+  password: string;
+  expiresAt: number;
+  renewAt: number;
+  sessionUid: string;
+}
+
+export interface RawServer {
+  ID: string;
+  EntryIP: string;
+  ExitIP: string;
+  Domain: string;
+  Status: number;
+  Label?: string;
+}
+
+export interface LogicalServer {
+  ID: string;
+  Name: string;
+  EntryCountry: string;
+  ExitCountry: string;
+  Domain: string;
+  Tier: number;
+  Features: number;
+  Region?: string | null;
+  City?: string | null;
+  Score: number;
+  Load: number;
+  Status: number;
+  Servers: RawServer[];
+}
+
+export interface ProxyTarget {
+  logicalId: string;
+  name: string;
+  entryCountry: string;
+  exitCountry: string;
+  city: string | null;
+  exitIp: string;
+  proxyHost: string;
+  proxyPort: number;
+  secureCore: boolean;
+  tier: number;
+  load: number;
+  score: number;
+  features: number;
+}
+
+export interface CountryGroup {
+  countryCode: string;
+  countryName: string;
+  serverCount: number;
+  lowestLoad: number;
+  hasStreaming: boolean;
+  hasP2P: boolean;
+  hasSecureCore: boolean;
+  lockedForFree: boolean;
+  cities: string[];
+  logicals: LogicalServer[];
+}
+
+export interface SplitTunnelRule {
+  domain: string;
+  includeSubdomains: boolean;
+}
+
+export interface SplitTunnelConfig {
+  enabled: boolean;
+  mode: 'exclude' | 'include';
+  rules: SplitTunnelRule[];
+}
+
+export interface ExtensionSettings {
+  autoConnect: boolean;
+  killSwitch: boolean;
+  secureCore: boolean;
+  webrtcProtection: boolean;
+  disableNetworkPrediction: boolean;
+  notifications: boolean;
+  theme: ThemeMode;
+  splitTunnel: SplitTunnelConfig;
+}
+
+export const DEFAULT_SETTINGS: ExtensionSettings = {
+  autoConnect: false,
+  killSwitch: true,
+  secureCore: false,
+  webrtcProtection: true,
+  disableNetworkPrediction: true,
+  notifications: true,
+  theme: 'dark',
+  splitTunnel: {
+    enabled: false,
+    mode: 'exclude',
+    rules: [],
+  },
+};
+
+export interface VpnPublicState {
+  status: VpnStatus;
+  session: Pick<ProtonSession, 'uid' | 'username' | 'planName' | 'maxTier'> | null;
+  activeTarget: ProxyTarget | null;
+  lastTarget: ProxyTarget | null;
+  lastError: string | null;
+  connectedSince: number | null;
+  credentialsExpiresAt: number | null;
+  settings: ExtensionSettings;
+  recentLogicalIds: string[];
+  proxyConflictWarning: string | null;
+  wasProtectedBeforeError: boolean;
+}
+
+export interface PermissionStatus {
+  hasProxy: boolean;
+  hasAllUrls: boolean;
+  privateAllowed: boolean;
+}
+
+export interface ForkPayload {
+  selector: string;
+  state: string;
+  persistent?: boolean;
+}
+
+export type RuntimeMessage =
+  | { type: 'GET_STATE' }
+  | { type: 'START_SIGN_IN' }
+  | { type: 'SIGN_OUT' }
+  | { type: 'GET_SERVERS'; forceRefresh?: boolean }
+  | { type: 'CONNECT'; logicalId?: string; country?: string }
+  | { type: 'DISCONNECT' }
+  | { type: 'RECONNECT' }
+  | { type: 'UPDATE_SETTINGS'; patch: Partial<ExtensionSettings> }
+  | { type: 'CHECK_PERMISSIONS' }
+  | { type: 'SIMULATE_SLEEP_ERROR' }
+  | { type: 'PROTON_FORK_RELAY'; payload: ForkPayload; token?: string; extension?: string };
+
+export interface ForkRelayResult {
+  type: 'success' | 'error';
+  token?: string;
+  payload?: {
+    title?: string;
+    message?: string;
+  };
+}
