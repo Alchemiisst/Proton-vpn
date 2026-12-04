@@ -1,0 +1,55 @@
+{
+  "generated_at": "2026-12-04",
+  "branch": "arena/c33af077-proton-vpn",
+  "totals": {
+    "files": 4,
+    "lines": 370
+  },
+  "cards": [
+    {
+      "path": "README.md",
+      "lines": 1,
+      "sha": "a8ad2ca3",
+      "role": "Project title header for Proton-vpn.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": []
+    },
+    {
+      "path": "AGENTS.md",
+      "lines": 28,
+      "sha": "8158ae52",
+      "role": "Agent operating guide referencing system docs and workspace folder rules.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": [
+        "docs/system/COMMANDS.md",
+        "docs/system/INDEX.md",
+        "docs/system/index.json",
+        "docs/handoff/handoff.md"
+      ]
+    },
+    {
+      "path": "docs/system/COMMANDS.md",
+      "lines": 311,
+      "sha": "13e6b835",
+      "role": "Verbatim command playbooks for all slash commands.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": []
+    },
+    {
+      "path": "docs/handoff/handoff.md",
+      "lines": 30,
+      "sha": "47a8875f",
+      "role": "Six-section session handoff ledger tracking state and next steps.",
+      "exports": [],
+      "imports_from": [],
+      "imported_by": [],
+      "touchpoints": []
+    }
+  ]
+}
