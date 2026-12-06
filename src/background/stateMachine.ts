@@ -1,5 +1,11 @@
 import { ALARM_NAMES, LOADS_REFRESH_INTERVAL_MINUTES } from '../config';
 import { getRemainingCooldownMs, recordServerSwitchCooldown } from '../shared/cooldown';
+import {
+  readRelayCredentialsMap,
+  relayToProxyTarget,
+  saveRelayCredentials,
+  verifyMaskedIp,
+} from '../shared/relays';
 import { pickFastestTarget, toProxyTarget } from '../shared/serverScore';
 import { readStored, writeStored } from '../shared/storage';
 import {
@@ -8,8 +14,11 @@ import {
   type ForkPayload,
   type ForkRelayResult,
   type LogicalServer,
+  type MaskedIpResult,
   type ProtonSession,
   type ProxyTarget,
+  type RelayCredentials,
+  type RelayPreset,
   type RuntimeMessage,
   type VpnProfile,
   type VpnPublicState,
@@ -158,6 +167,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   let guestShieldActive = false;
   let activeTarget: ProxyTarget | null = null;
   let lastTarget: ProxyTarget | null = null;
+  let relayCredentialsCache: Record<string, RelayCredentials> = {};
   let connectedSince: number | null = null;
   let lastError: string | null = null;
   let settings: ExtensionSettings = mergeSettings(undefined);
@@ -242,8 +252,9 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   }
 
   async function hydrate(): Promise<VpnPublicState> {
-    // Hydrate order: session first (credentials & access token), then local
+    // Hydrate order: session first (credentials, relay auth & access token), then local
     await hydrateCredentials();
+    relayCredentialsCache = await readRelayCredentialsMap();
     const storedSession = await readSession();
     const [storedState, conflict] = await Promise.all([
       readStored<PersistedState>(STATE_STORAGE_KEY, 'local'),
@@ -263,10 +274,45 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         ? { ...storedState.cooldownStartByTier }
         : {};
 
+    const wasRelayConnected =
+      storedState?.status === 'connected' && storedState.activeTarget?.source === 'relay';
+
     const shouldMaintainProtection =
       storedState?.status === 'connected' ||
       storedState?.status === 'kill_switch' ||
       wasProtectedBeforeError;
+
+    // Built-in or custom no-account relay active across browser restart
+    if (wasRelayConnected && storedState?.activeTarget) {
+      const relayTarget = storedState.activeTarget;
+      if (relayTarget.requiresAuth) {
+        const hasCreds = Boolean(relayTarget.relayId && relayCredentialsCache[relayTarget.relayId]);
+        if (!hasCreds && settings.killSwitch) {
+          guestMode = false;
+          guestShieldActive = false;
+          status = 'kill_switch';
+          activeTarget = null;
+          connectedSince = null;
+          wasProtectedBeforeError = true;
+          lastError =
+            'Custom proxy credentials expired after restart. Kill Switch is blocking traffic.';
+          await persist();
+          await syncVisuals();
+          return getPublicState();
+        }
+      }
+
+      guestMode = false;
+      guestShieldActive = false;
+      status = 'connected';
+      activeTarget = relayTarget;
+      connectedSince = storedState.connectedSince ?? Date.now();
+      wasProtectedBeforeError = true;
+      lastError = null;
+      await persist();
+      await syncVisuals();
+      return getPublicState();
+    }
 
     // On browser restart with refreshToken in local but no accessToken in session,
     // refresh BEFORE any proxy decision; if refresh fails while previously protected, enter kill_switch.
@@ -469,6 +515,57 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     }
   }
 
+  function getRelayCredentialsSync(relayId: string): RelayCredentials | null {
+    return relayCredentialsCache[relayId] ?? null;
+  }
+
+  async function connectRelay(
+    relay: RelayPreset,
+    credentials?: RelayCredentials,
+  ): Promise<VpnPublicState> {
+    if (credentials) {
+      relayCredentialsCache = await saveRelayCredentials(relay.id, credentials);
+    }
+
+    const target = relayToProxyTarget({
+      ...relay,
+      hasAuth: Boolean(relay.hasAuth || credentials?.username || credentials?.password),
+    });
+
+    if (target.requiresAuth && !relayCredentialsCache[relay.id]) {
+      lastError = 'Enter proxy credentials in Options before connecting to this authenticated relay.';
+      await persist();
+      broadcastState();
+      return getPublicState();
+    }
+
+    proxyConflictWarning = await detectProxyConflict();
+    guestMode = false;
+    guestShieldActive = false;
+    activeTarget = target;
+    lastTarget = target;
+    connectedSince = Date.now();
+    wasProtectedBeforeError = true;
+    status = 'connected';
+    lastError = null;
+
+    await persist();
+    await syncVisuals();
+
+    if (settings.notifications) {
+      await notify(
+        'Relay Tunnel Active',
+        `Routing Firefox through ${target.name} (${target.proxyHost}:${target.proxyPort})`,
+      );
+    }
+
+    return getPublicState();
+  }
+
+  async function checkMaskedIp(): Promise<MaskedIpResult> {
+    return verifyMaskedIp(activeTarget, deps.fetchImpl);
+  }
+
   async function disconnect(): Promise<VpnPublicState> {
     activeTarget = null;
     connectedSince = null;
@@ -491,6 +588,20 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   }
 
   async function reconnect(): Promise<VpnPublicState> {
+    if (lastTarget?.source === 'relay') {
+      return connectRelay({
+        id: lastTarget.relayId ?? lastTarget.logicalId.replace(/^relay:/, ''),
+        name: lastTarget.name,
+        builtIn: (lastTarget.relayId ?? '').startsWith('builtin-'),
+        proxyType: lastTarget.proxyType ?? 'socks',
+        host: lastTarget.proxyHost,
+        port: lastTarget.proxyPort,
+        proxyDNS: lastTarget.proxyDNS ?? true,
+        badge: `${(lastTarget.proxyType ?? 'socks').toUpperCase()} · Relay`,
+        description: lastTarget.city ?? '',
+        hasAuth: Boolean(lastTarget.requiresAuth),
+      });
+    }
     return connect({
       logicalId: lastTarget?.logicalId,
       country: lastTarget?.exitCountry,
@@ -646,7 +757,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   }
 
   async function handleAlarm(alarmName: string): Promise<void> {
-    if (!session) return;
+    if (!session || activeTarget?.source === 'relay') return;
     if (alarmName === ALARM_NAMES.RENEW_CREDENTIALS && status === 'connected') {
       try {
         await getOrFetchProxyCredentials({ forceRefresh: true, fetchImpl: deps.fetchImpl });
@@ -691,6 +802,10 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       }
       case 'CONNECT':
         return connect({ logicalId: message.logicalId, country: message.country });
+      case 'CONNECT_RELAY':
+        return connectRelay(message.relay, message.credentials);
+      case 'CHECK_MASKED_IP':
+        return checkMaskedIp();
       case 'DISCONNECT':
         return disconnect();
       case 'RECONNECT':
@@ -720,7 +835,10 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     hydrate,
     getPublicState,
     getEngineSnapshot,
+    getRelayCredentialsSync,
     connect,
+    connectRelay,
+    checkMaskedIp,
     disconnect,
     reconnect,
     startSignIn,

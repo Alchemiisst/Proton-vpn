@@ -9,6 +9,7 @@ const proxyEngine = createProxyEngine({
   getSnapshot: () => machine.getEngineSnapshot(),
   getCredentialsSync: () => getCachedCredentialsSync(),
   fetchCredentialsAsync: (forceRefresh) => getOrFetchProxyCredentials({ forceRefresh }),
+  getRelayCredentialsSync: (relayId) => machine.getRelayCredentialsSync(relayId),
   onCredentialsFailure: async (err) => {
     await machine.handleConnectionError(err);
   },
@@ -115,8 +116,13 @@ if (typeof browser !== 'undefined') {
 
   if (browser.idle?.onStateChanged) {
     browser.idle.onStateChanged.addListener((newState) => {
-      // On wake/active after system sleep, proactively refresh proxy credentials if connected
-      if (newState === 'active' && machine.getEngineSnapshot().status === 'connected') {
+      // On wake/active after system sleep, proactively refresh Proton proxy credentials if connected
+      const snap = machine.getEngineSnapshot();
+      if (
+        newState === 'active' &&
+        snap.status === 'connected' &&
+        snap.activeTarget?.source !== 'relay'
+      ) {
         const creds = getCachedCredentialsSync();
         if (!creds || Date.now() >= creds.renewAt) {
           getOrFetchProxyCredentials({ forceRefresh: true }).catch((err) =>

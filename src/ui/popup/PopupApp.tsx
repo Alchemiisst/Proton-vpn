@@ -3,16 +3,18 @@ import {
   AlertTriangle,
   ArrowRight,
   Bookmark,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   Globe,
   Layers,
-  Lock,
   LogOut,
   Moon,
   Play,
   Power,
+  Radio,
   RefreshCw,
   Search,
   Settings,
@@ -35,6 +37,7 @@ import {
 } from '../../shared/browserApi';
 import { getRemainingCooldownMs } from '../../shared/cooldown';
 import { readProfiles } from '../../shared/profiles';
+import { BUILT_IN_RELAYS, readAllRelays } from '../../shared/relays';
 import {
   getCountryName,
   groupByCountry,
@@ -45,8 +48,10 @@ import { suggestDomainFromTabUrl } from '../../shared/splitTunnel';
 import type {
   ExtensionSettings,
   LogicalServer,
+  MaskedIpResult,
   NetShieldLevel,
   PermissionStatus,
+  RelayPreset,
   ThemeMode,
   VpnProfile,
   VpnPublicState,
@@ -55,8 +60,8 @@ import { CountryBadge } from '../components/CountryBadge';
 import { M3ESwitch } from '../components/M3ESwitch';
 import { ScallopShield } from '../components/ScallopShield';
 
-type PopupTab = 'countries' | 'protection';
-type ServerFilter = 'all' | 'streaming' | 'p2p';
+type PopupTab = 'countries' | 'relays' | 'protection';
+type ServerFilter = 'all' | 'free' | 'streaming' | 'p2p';
 
 interface PopupAppProps {
   onOpenOptions?: () => void;
@@ -95,6 +100,9 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   const [vpnState, setVpnState] = useState<VpnPublicState | null>(null);
   const [servers, setServers] = useState<LogicalServer[]>([]);
   const [profiles, setProfiles] = useState<VpnProfile[]>([]);
+  const [relays, setRelays] = useState<RelayPreset[]>(BUILT_IN_RELAYS);
+  const [ipCheckLoading, setIpCheckLoading] = useState(false);
+  const [ipCheckResult, setIpCheckResult] = useState<MaskedIpResult | null>(null);
   const [serversLoading, setServersLoading] = useState(false);
   const [serversError, setServersError] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PermissionStatus | null>(null);
@@ -110,11 +118,12 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
     let mounted = true;
 
     async function bootstrap() {
-      const [state, perms, tabUrl, savedProfiles] = await Promise.all([
+      const [state, perms, tabUrl, savedProfiles, allRelays] = await Promise.all([
         sendRuntimeMessage<VpnPublicState>({ type: 'GET_STATE' }),
         sendRuntimeMessage<PermissionStatus>({ type: 'CHECK_PERMISSIONS' }),
         getActiveTabUrl(),
         readProfiles(),
+        readAllRelays(),
       ]);
       if (!mounted) return;
       setVpnState(state);
@@ -122,6 +131,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       setPermissions(perms);
       setCurrentTabDomain(suggestDomainFromTabUrl(tabUrl));
       setProfiles(savedProfiles);
+      setRelays(allRelays);
+
+      if (state.activeTarget?.source === 'relay' && !state.session) {
+        setActiveTab('relays');
+      }
 
       if (state.session || state.guestMode) {
         await loadServers(false);
@@ -202,7 +216,33 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
     setNowMs(Date.now());
   }
 
+  async function handleConnectRelay(relay: RelayPreset) {
+    setIpCheckResult(null);
+    const next = await sendRuntimeMessage<VpnPublicState>({
+      type: 'CONNECT_RELAY',
+      relay,
+    });
+    setVpnState(next);
+    setNowMs(Date.now());
+    if (!next.session) {
+      setActiveTab('relays');
+    }
+  }
+
+  async function handleVerifyMaskedIp() {
+    setIpCheckLoading(true);
+    try {
+      const result = await sendRuntimeMessage<MaskedIpResult>({
+        type: 'CHECK_MASKED_IP',
+      });
+      setIpCheckResult(result);
+    } finally {
+      setIpCheckLoading(false);
+    }
+  }
+
   async function handleApplyProfile(profile: VpnProfile) {
+    setIpCheckResult(null);
     const next = await sendRuntimeMessage<VpnPublicState>({
       type: 'APPLY_PROFILE',
       profile,
@@ -212,6 +252,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   }
 
   async function handleDisconnect() {
+    setIpCheckResult(null);
     const next = await sendRuntimeMessage<VpnPublicState>({ type: 'DISCONNECT' });
     setVpnState(next);
   }
@@ -282,10 +323,30 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   }
 
   const isGuest = Boolean(!vpnState?.session && vpnState?.guestMode);
+  const isRelayConnected = Boolean(
+    vpnState?.status === 'connected' && vpnState?.activeTarget?.source === 'relay',
+  );
+  const isRelayShell = Boolean(
+    !vpnState?.session &&
+      !isGuest &&
+      (vpnState?.status === 'connected' || vpnState?.status === 'kill_switch'),
+  );
   const maxTier = isGuest ? 2 : (vpnState?.session?.maxTier ?? 0);
   const secureCoreActive = Boolean(vpnState?.settings.secureCore && maxTier >= 2);
 
+  const freeCountryCount = useMemo(() => {
+    const codes = new Set(
+      servers
+        .filter((s) => s.Tier === 0 && !isSecureCoreLogical(s))
+        .map((s) => s.ExitCountry.toUpperCase()),
+    );
+    return codes.size;
+  }, [servers]);
+
   const filteredServers = useMemo(() => {
+    if (filterMode === 'free') {
+      return servers.filter((s) => s.Tier === 0);
+    }
     if (filterMode === 'streaming') {
       return servers.filter((s) => (s.Features & VPN_FEATURE.STREAMING) !== 0);
     }
@@ -339,7 +400,9 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       ? 'Guest Shield (no tunnel)'
       : 'Guest Shield paused'
     : vpnState.status === 'connected'
-      ? 'Protected'
+      ? isRelayConnected
+        ? 'Relay Active'
+        : 'Protected'
       : vpnState.status === 'connecting'
         ? 'Connecting...'
         : vpnState.status === 'kill_switch'
@@ -353,7 +416,9 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       ? 'Browser WebRTC and prefetch leak guards are active. Your IP address is not masked.'
       : 'Local leak guards are paused and no VPN tunnel is active.'
     : vpnState.status === 'connected' && vpnState.activeTarget
-      ? `${getCountryName(vpnState.activeTarget.exitCountry)}${vpnState.activeTarget.city ? `, ${vpnState.activeTarget.city}` : ''} · ${vpnState.activeTarget.name}`
+      ? isRelayConnected
+        ? `No-account tunnel via ${vpnState.activeTarget.name} (${vpnState.activeTarget.proxyHost}:${vpnState.activeTarget.proxyPort})`
+        : `${getCountryName(vpnState.activeTarget.exitCountry)}${vpnState.activeTarget.city ? `, ${vpnState.activeTarget.city}` : ''} · ${vpnState.activeTarget.name}`
       : vpnState.status === 'kill_switch'
         ? 'Kill Switch is holding all browser traffic to prevent IP leaks.'
         : vpnState.lastError
@@ -386,9 +451,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             >
               {vpnState.session
                 ? vpnState.session.planName || 'Firefox Port'
-                : isGuest
-                  ? 'Guest Shield (no tunnel)'
-                  : 'Firefox MV3 Port'}
+                : isRelayConnected
+                  ? 'No-Account Relay Tunnel'
+                  : isGuest
+                    ? 'Guest Shield (no tunnel)'
+                    : 'Firefox MV3 Port'}
             </p>
           </div>
         </div>
@@ -407,7 +474,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             {isLight ? <Moon size={17} /> : <Sun size={17} />}
           </button>
 
-          {(vpnState.session || isGuest) && (
+          {(vpnState.session || isGuest || isRelayShell) && (
             <>
               <button
                 type="button"
@@ -423,8 +490,8 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               </button>
               <button
                 type="button"
-                aria-label={isGuest ? 'Exit Guest Shield' : 'Sign out'}
-                onClick={isGuest ? handleExitGuestMode : handleSignOut}
+                aria-label={isGuest ? 'Exit Guest Shield' : isRelayShell ? 'Disconnect Relay' : 'Sign out'}
+                onClick={isGuest ? handleExitGuestMode : isRelayShell ? handleDisconnect : handleSignOut}
                 className="m3e-interactive flex h-9 w-9 items-center justify-center rounded-full"
                 style={{
                   backgroundColor: 'var(--md-sys-color-surface-container-high)',
@@ -439,27 +506,27 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       </header>
 
       {/* Signed-Out Expressive Welcome View */}
-      {!vpnState.session && !isGuest ? (
-        <main className="flex flex-1 flex-col justify-between gap-5 px-4 pb-5 pt-2">
+      {!vpnState.session && !isGuest && !isRelayShell ? (
+        <main className="flex flex-1 flex-col justify-between gap-4 px-4 pb-5 pt-2">
           <section
-            className="flex flex-col items-center gap-4 rounded-[28px] p-6 text-center"
+            className="flex flex-col items-center gap-4 rounded-[28px] p-5 text-center"
             style={{ backgroundColor: 'var(--md-sys-color-surface-container)' }}
           >
-            <ScallopShield status="disconnected" size={88} />
+            <ScallopShield status="disconnected" size={78} />
             <div className="space-y-1.5">
               <h2 className="text-xl font-bold tracking-tight">Private Firefox Browsing</h2>
-              <p className="text-sm" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                Sign in with a free or Plus Proton account for encrypted VPN tunneling, or use Guest
-                Shield (no tunnel) for browser leak protection.
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                Sign in with a free ($0) Proton account for built-in cloud servers and IP masking,
+                or tap a built-in No-Account Relay below with zero manual setup.
               </p>
             </div>
 
-            <div className="mt-1 flex w-full flex-col gap-2">
+            <div className="mt-0.5 flex w-full flex-col gap-2">
               <button
                 type="button"
                 disabled={signingIn}
                 onClick={handleSignIn}
-                className="m3e-interactive m3e-hero-cta flex min-h-12 w-full items-center justify-center gap-2 px-6 py-3 text-sm font-semibold disabled:opacity-60"
+                className="m3e-interactive m3e-hero-cta flex min-h-11 w-full items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
                 style={{
                   backgroundColor: 'var(--md-sys-color-primary)',
                   color: 'var(--md-sys-color-on-primary)',
@@ -469,61 +536,98 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                 <ArrowRight size={17} />
               </button>
 
-              <button
-                type="button"
-                onClick={handleEnterGuestMode}
-                className="m3e-interactive flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-secondary-container)',
-                  color: 'var(--md-sys-color-on-secondary-container)',
-                }}
-              >
-                <UserRound size={16} />
-                <span>Guest Shield (no tunnel)</span>
-              </button>
-            </div>
-          </section>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href="https://account.proton.me/signup?plan=free"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="m3e-interactive flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--md-sys-color-tertiary-container)',
+                    color: 'var(--md-sys-color-on-tertiary-container)',
+                  }}
+                >
+                  <span>Free Proton ($0)</span>
+                  <ExternalLink size={13} />
+                </a>
 
-          <section className="flex flex-col gap-0.5" aria-label="Firefox Port Highlights">
-            {[
-              {
-                icon: ShieldAlert,
-                title: 'Fail-Closed Kill Switch',
-                desc: 'Holds traffic on sleep wake or drops instead of leaking your IP.',
-              },
-              {
-                icon: Lock,
-                title: 'NetShield (browser) & Split Tunneling',
-                desc: 'Local Firefox declarativeNetRequest blocking plus per-site routing.',
-              },
-              {
-                icon: Globe,
-                title: 'Desktop & Firefox Android',
-                desc: 'Built on native proxy.onRequest with WebRTC leak protection.',
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className="m3e-segment-item flex items-center gap-3 px-4 py-3"
-                style={{ backgroundColor: 'var(--md-sys-color-surface-container-low)' }}
-              >
-                <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                <button
+                  type="button"
+                  onClick={handleEnterGuestMode}
+                  className="m3e-interactive flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold"
                   style={{
                     backgroundColor: 'var(--md-sys-color-secondary-container)',
                     color: 'var(--md-sys-color-on-secondary-container)',
                   }}
                 >
-                  <item.icon size={18} />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">{item.title}</p>
-                  <p className="text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    {item.desc}
-                  </p>
-                </div>
+                  <UserRound size={14} />
+                  <span>Guest Shield</span>
+                </button>
               </div>
-            ))}
+            </div>
+          </section>
+
+          {/* One-Tap Built-In No-Account Relays */}
+          <section className="space-y-1.5" aria-label="Built-in No-Account Relays">
+            <div className="flex items-center justify-between px-1">
+              <p
+                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+              >
+                <Radio size={12} />
+                <span>Built-In Free Relays (No Account)</span>
+              </p>
+              <button
+                type="button"
+                onClick={handleOpenSettings}
+                className="text-[11px] font-semibold underline"
+                style={{ color: 'var(--md-sys-color-primary)' }}
+              >
+                Custom
+              </button>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {relays.slice(0, 4).map((relay) => (
+                <button
+                  key={relay.id}
+                  type="button"
+                  onClick={() => handleConnectRelay(relay)}
+                  className="m3e-segment-item m3e-interactive flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left"
+                  style={{ backgroundColor: 'var(--md-sys-color-surface-container-low)' }}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-semibold">{relay.name}</span>
+                      <span
+                        className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor: 'var(--md-sys-color-tertiary-container)',
+                          color: 'var(--md-sys-color-on-tertiary-container)',
+                        }}
+                      >
+                        {relay.badge}
+                      </span>
+                    </div>
+                    <p
+                      className="font-mono-num truncate text-[11px]"
+                      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                    >
+                      {relay.proxyType.toUpperCase()} {relay.host}:{relay.port}
+                      {relay.proxyDNS ? ' · Remote DNS' : ''}
+                    </p>
+                  </div>
+                  <span
+                    className="flex h-8 shrink-0 items-center rounded-full px-3 text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--md-sys-color-primary-container)',
+                      color: 'var(--md-sys-color-on-primary-container)',
+                    }}
+                  >
+                    Connect
+                  </span>
+                </button>
+              ))}
+            </div>
           </section>
         </main>
       ) : (
@@ -647,7 +751,9 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                           color: 'var(--md-sys-color-on-surface)',
                         }}
                       >
-                        IP {vpnState.activeTarget.exitIp}
+                        {isRelayConnected
+                          ? `${(vpnState.activeTarget.proxyType ?? 'socks').toUpperCase()} :${vpnState.activeTarget.proxyPort}`
+                          : `IP ${vpnState.activeTarget.exitIp}`}
                       </span>
                       <span
                         className="rounded-lg px-2 py-0.5 font-medium"
@@ -656,8 +762,24 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                           color: 'var(--md-sys-color-on-surface-variant)',
                         }}
                       >
-                        HTTPS :{vpnState.activeTarget.proxyPort}
+                        {isRelayConnected
+                          ? vpnState.activeTarget.proxyDNS
+                            ? 'Remote DNS'
+                            : 'Proxy'
+                          : `HTTPS :${vpnState.activeTarget.proxyPort}`}
                       </span>
+                      <button
+                        type="button"
+                        disabled={ipCheckLoading}
+                        onClick={handleVerifyMaskedIp}
+                        className="m3e-interactive rounded-lg px-2 py-0.5 font-semibold disabled:opacity-60"
+                        style={{
+                          backgroundColor: 'var(--md-sys-color-tertiary-container)',
+                          color: 'var(--md-sys-color-on-tertiary-container)',
+                        }}
+                      >
+                        {ipCheckLoading ? 'Checking IP...' : 'Verify IP'}
+                      </button>
                       {vpnState.activeTarget.secureCore && (
                         <span
                           className="rounded-lg px-2 py-0.5 font-semibold"
@@ -675,8 +797,40 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                       className="mt-1.5 text-[11px]"
                       style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
                     >
-                      DNS is resolved at the exit node
+                      {isRelayConnected && vpnState.activeTarget.proxyDNS
+                        ? 'DNS and IP are routed through the active SOCKS5 relay'
+                        : 'DNS is resolved at the exit node'}
                     </p>
+                    {ipCheckResult && (
+                      <div
+                        role="status"
+                        className="mt-2 rounded-xl px-2.5 py-2 text-[11px]"
+                        style={{
+                          backgroundColor: ipCheckResult.ok
+                            ? 'var(--md-sys-color-tertiary-container)'
+                            : 'var(--md-sys-color-error-container)',
+                          color: ipCheckResult.ok
+                            ? 'var(--md-sys-color-on-tertiary-container)'
+                            : 'var(--md-sys-color-on-error-container)',
+                        }}
+                      >
+                        {ipCheckResult.ok ? (
+                          <p className="font-mono-num flex items-center gap-1.5 font-semibold">
+                            <CheckCircle2 size={13} className="shrink-0" />
+                            <span>
+                              Masked IP: {ipCheckResult.ip}
+                              {ipCheckResult.country ? ` (${ipCheckResult.country})` : ''} ·{' '}
+                              {ipCheckResult.latencyMs}ms
+                            </span>
+                          </p>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <p className="font-semibold">Tunnel unreachable: {ipCheckResult.error}</p>
+                            {ipCheckResult.hint && <p className="opacity-90">{ipCheckResult.hint}</p>}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
 
@@ -792,7 +946,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
           </section>
 
           {/* TAB 1: COUNTRIES, PROFILES & SERVERS */}
-          {activeTab === 'countries' ? (
+          {activeTab === 'countries' && (
             <section className="flex flex-1 flex-col gap-3" aria-label="Server directory">
               {/* Saved Profiles One-Click Strip (4.3) */}
               {!isGuest && profiles.length > 0 && (
@@ -877,6 +1031,10 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                 {(
                   [
                     { id: 'all', label: 'All' },
+                    {
+                      id: 'free',
+                      label: freeCountryCount > 0 ? `Free (${freeCountryCount})` : 'Free',
+                    },
                     { id: 'streaming', label: 'Streaming' },
                     { id: 'p2p', label: 'P2P' },
                   ] as const
@@ -1194,8 +1352,10 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                 </div>
               )}
             </section>
-          ) : (
-            /* TAB 2: QUICK PROTECTION CONTROLS */
+          )}
+
+          {/* TAB 3: QUICK PROTECTION CONTROLS */}
+          {activeTab === 'protection' && (
             <section className="flex flex-1 flex-col gap-3" aria-label="Protection controls">
               {/* NetShield (browser) Quick Control (4.1) */}
               <div
@@ -1390,6 +1550,105 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             </section>
           )}
 
+          {/* TAB 2: BUILT-IN FREE RELAYS & CUSTOM PROXIES (NO ACCOUNT) */}
+          {activeTab === 'relays' && (
+            <section className="flex flex-1 flex-col gap-3" aria-label="No-account free relays">
+              <div
+                className="rounded-2xl p-3 text-xs"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-surface-container-high)',
+                  color: 'var(--md-sys-color-on-surface-variant)',
+                }}
+              >
+                <p className="font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                  Built-In No-Account Relays (IP &amp; DNS Masking)
+                </p>
+                <p className="mt-1">
+                  Tap any built-in relay below to route Firefox with remote DNS (`proxyDNS: true`),
+                  WebRTC guard, NetShield, and Split Tunneling. No manual host/port setup required.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                {relays.map((relay) => {
+                  const active =
+                    vpnState.status === 'connected' &&
+                    vpnState.activeTarget?.source === 'relay' &&
+                    vpnState.activeTarget.relayId === relay.id;
+                  return (
+                    <div
+                      key={relay.id}
+                      className="m3e-segment-item flex items-center justify-between gap-2.5 px-3.5 py-3"
+                      style={{
+                        backgroundColor: active
+                          ? 'var(--md-sys-color-tertiary-container)'
+                          : 'var(--md-sys-color-surface-container-low)',
+                        color: active
+                          ? 'var(--md-sys-color-on-tertiary-container)'
+                          : 'var(--md-sys-color-on-surface)',
+                      }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold">{relay.name}</span>
+                          <span
+                            className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{
+                              backgroundColor: active
+                                ? 'var(--md-sys-color-surface)'
+                                : 'var(--md-sys-color-secondary-container)',
+                              color: active
+                                ? 'var(--md-sys-color-on-surface)'
+                                : 'var(--md-sys-color-on-secondary-container)',
+                            }}
+                          >
+                            {relay.badge}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] opacity-85">{relay.description}</p>
+                        <p className="font-mono-num mt-0.5 text-[11px] opacity-75">
+                          {relay.proxyType.toUpperCase()} {relay.host}:{relay.port}
+                          {relay.proxyDNS ? ' · Remote DNS' : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => (active ? handleDisconnect() : handleConnectRelay(relay))}
+                        className="m3e-interactive flex min-h-9 shrink-0 items-center justify-center rounded-full px-3.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--md-sys-color-surface)'
+                            : 'var(--md-sys-color-primary)',
+                          color: active
+                            ? 'var(--md-sys-color-on-surface)'
+                            : 'var(--md-sys-color-on-primary)',
+                        }}
+                      >
+                        {active ? 'Disconnect' : 'Connect'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenSettings}
+                className="m3e-interactive flex min-h-10 items-center justify-between rounded-2xl px-4 py-2.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-surface-container-high)',
+                  color: 'var(--md-sys-color-primary)',
+                }}
+              >
+                <span className="flex items-center gap-2">
+                  <Sliders size={15} />
+                  <span>Add Custom HTTPS / SOCKS5 Proxy in Options</span>
+                </span>
+                <ArrowRight size={15} />
+              </button>
+            </section>
+          )}
+
           {/* M3E Floating Bottom Pill Navigation */}
           <nav
             aria-label="Primary extension views"
@@ -1402,6 +1661,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             {(
               [
                 { id: 'countries', label: 'Servers', icon: Globe },
+                { id: 'relays', label: 'Relays', icon: Radio },
                 { id: 'protection', label: 'Protection', icon: Shield },
               ] as const
             ).map((navItem) => {
