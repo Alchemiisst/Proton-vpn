@@ -202,18 +202,37 @@ export async function saveRelayCredentials(
   return map;
 }
 
+/** One-tap setup links shown next to a built-in relay that is not answering. */
+export const RELAY_SETUP_HELP: Record<string, { label: string; url: string }> = {
+  'builtin-tor-orbot': {
+    label: 'Get Orbot (Android)',
+    url: 'https://play.google.com/store/apps/details?id=org.torproject.android',
+  },
+  'builtin-tor-browser': {
+    label: 'Get Tor Browser',
+    url: 'https://www.torproject.org/download/',
+  },
+  'builtin-cloudflare-warp': {
+    label: 'Get Cloudflare WARP',
+    url: 'https://one.one.one.one/',
+  },
+};
+
 export function buildRelayUnreachableHint(target: ProxyTarget | null): string {
-  if (target?.source === 'relay') {
+  if (target?.source === 'relay' || target?.proxyType) {
     if (target.relayId === 'builtin-tor-orbot') {
-      return 'Start Orbot (Android) or system Tor (Desktop) on 127.0.0.1:9050, or sign in with a free Proton account ($0) for cloud servers.';
+      return 'Nothing is listening on 127.0.0.1:9050 yet. Open Orbot (Android) or start Tor (Desktop) and enable its SOCKS proxy, then tap Connect again. Or sign in with a free Proton account ($0) for cloud servers.';
     }
     if (target.relayId === 'builtin-tor-browser') {
-      return 'Open Tor Browser so its local SOCKS5 relay listens on 127.0.0.1:9150, or sign in with a free Proton account ($0).';
+      return 'Nothing is listening on 127.0.0.1:9150 yet. Open Tor Browser and keep it running, then tap Connect again. Or sign in with a free Proton account ($0).';
     }
     if (target.relayId === 'builtin-cloudflare-warp') {
-      return 'Run `warp-cli mode proxy` and `warp-cli connect` so WARP listens on 127.0.0.1:40000, or sign in with a free Proton account ($0).';
+      return 'Nothing is listening on 127.0.0.1:40000 yet. Run `warp-cli mode proxy` then `warp-cli connect`, and tap Connect again. Or sign in with a free Proton account ($0).';
     }
-    return `Ensure your ${target.proxyType?.toUpperCase() ?? 'proxy'} relay is reachable at ${target.proxyHost}:${target.proxyPort}.`;
+    if (target.relayId === 'builtin-local-socks') {
+      return 'Nothing is listening on 127.0.0.1:1080 yet. Start your tunnel first (for example `ssh -D 1080 you@host`), then tap Connect again.';
+    }
+    return `The proxy at ${target.proxyHost}:${target.proxyPort} refused the connection. Check that it is running and reachable from this network.`;
   }
   return 'Check your internet connection or switch to another server.';
 }
@@ -281,16 +300,19 @@ export async function verifyMaskedIp(
       latencyMs: Date.now() - started,
     };
   } catch (err) {
-    const message =
+    const raw =
       err instanceof Error
         ? err.name === 'AbortError'
           ? 'Timed out after 5 seconds'
           : err.message
         : 'IP check failed';
+    const looksLikeProxyFailure = /proxy|NS_ERROR_|connection refused|failed to connect/i.test(raw);
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: message,
+      error: looksLikeProxyFailure
+        ? 'Firefox could not reach the relay (proxy connection refused).'
+        : raw,
       hint: buildRelayUnreachableHint(activeTarget),
     };
   } finally {

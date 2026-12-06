@@ -37,10 +37,12 @@ import {
 } from '../../shared/browserApi';
 import { getRemainingCooldownMs } from '../../shared/cooldown';
 import { readProfiles } from '../../shared/profiles';
-import { BUILT_IN_RELAYS, readAllRelays } from '../../shared/relays';
+import { BUILT_IN_RELAYS, readAllRelays, RELAY_SETUP_HELP } from '../../shared/relays';
 import {
+  formatPlanLabel,
   getCountryName,
   groupByCountry,
+  isLogicalOnline,
   isSecureCoreLogical,
   VPN_FEATURE,
 } from '../../shared/serverScore';
@@ -103,6 +105,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   const [relays, setRelays] = useState<RelayPreset[]>(BUILT_IN_RELAYS);
   const [ipCheckLoading, setIpCheckLoading] = useState(false);
   const [ipCheckResult, setIpCheckResult] = useState<MaskedIpResult | null>(null);
+  const [relayBusyId, setRelayBusyId] = useState<string | null>(null);
   const [serversLoading, setServersLoading] = useState(false);
   const [serversError, setServersError] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PermissionStatus | null>(null);
@@ -218,14 +221,19 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
 
   async function handleConnectRelay(relay: RelayPreset) {
     setIpCheckResult(null);
-    const next = await sendRuntimeMessage<VpnPublicState>({
-      type: 'CONNECT_RELAY',
-      relay,
-    });
-    setVpnState(next);
-    setNowMs(Date.now());
-    if (!next.session) {
-      setActiveTab('relays');
+    setRelayBusyId(relay.id);
+    try {
+      const next = await sendRuntimeMessage<VpnPublicState>({
+        type: 'CONNECT_RELAY',
+        relay,
+      });
+      setVpnState(next);
+      setNowMs(Date.now());
+      if (!next.session) {
+        setActiveTab('relays');
+      }
+    } finally {
+      setRelayBusyId(null);
     }
   }
 
@@ -337,7 +345,13 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   const freeCountryCount = useMemo(() => {
     const codes = new Set(
       servers
-        .filter((s) => s.Tier === 0 && !isSecureCoreLogical(s))
+        .filter(
+          (s) =>
+            s.Tier === 0 &&
+            !isSecureCoreLogical(s) &&
+            isLogicalOnline(s) &&
+            Boolean(s.ExitCountry),
+        )
         .map((s) => s.ExitCountry.toUpperCase()),
     );
     return codes.size;
@@ -450,7 +464,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
             >
               {vpnState.session
-                ? vpnState.session.planName || 'Firefox Port'
+                ? formatPlanLabel(vpnState.session.planName)
                 : isRelayConnected
                   ? 'No-Account Relay Tunnel'
                   : isGuest
@@ -567,6 +581,50 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             </div>
           </section>
 
+          {/* Relay failure feedback (e.g. Tor/Orbot not running yet) */}
+          {vpnState.lastError && (
+            <div
+              role="alert"
+              className="rounded-2xl p-3 text-xs"
+              style={{
+                backgroundColor: 'var(--md-sys-color-error-container)',
+                color: 'var(--md-sys-color-on-error-container)',
+              }}
+            >
+              <p className="flex items-start gap-2 font-semibold">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                <span className="min-w-0 break-words">{vpnState.lastError}</span>
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <a
+                  href="https://account.proton.me/signup?plan=free"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="m3e-interactive inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--md-sys-color-surface)',
+                    color: 'var(--md-sys-color-on-error-container)',
+                  }}
+                >
+                  <span>Free Proton ($0)</span>
+                  <ExternalLink size={11} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('relays')}
+                  className="m3e-interactive inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--md-sys-color-surface)',
+                    color: 'var(--md-sys-color-on-error-container)',
+                  }}
+                >
+                  <Radio size={11} />
+                  <span>Relay help</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* One-Tap Built-In No-Account Relays */}
           <section className="space-y-1.5" aria-label="Built-in No-Account Relays">
             <div className="flex items-center justify-between px-1">
@@ -591,8 +649,9 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                 <button
                   key={relay.id}
                   type="button"
+                  disabled={relayBusyId !== null}
                   onClick={() => handleConnectRelay(relay)}
-                  className="m3e-segment-item m3e-interactive flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left"
+                  className="m3e-segment-item m3e-interactive flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left disabled:opacity-60"
                   style={{ backgroundColor: 'var(--md-sys-color-surface-container-low)' }}
                 >
                   <div className="min-w-0">
@@ -623,7 +682,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                       color: 'var(--md-sys-color-on-primary-container)',
                     }}
                   >
-                    Connect
+                    {relayBusyId === relay.id ? 'Testing...' : 'Connect'}
                   </span>
                 </button>
               ))}
@@ -1155,15 +1214,75 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                     />
                   ))}
                 </div>
+              ) : servers.length === 0 ? (
+                <div
+                  className="rounded-2xl p-5 text-center"
+                  style={{ backgroundColor: 'var(--md-sys-color-surface-container)' }}
+                >
+                  <p className="text-sm font-semibold">No servers loaded yet</p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    {vpnState.session
+                      ? 'Fetch the Proton server list again.'
+                      : 'Sign in with a free Proton account ($0) to unlock cloud servers.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => loadServers(true)}
+                    className="m3e-interactive mt-2.5 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--md-sys-color-primary-container)',
+                      color: 'var(--md-sys-color-on-primary-container)',
+                    }}
+                  >
+                    <RefreshCw size={13} className={serversLoading ? 'animate-spin' : ''} />
+                    <span>Refresh servers</span>
+                  </button>
+                </div>
               ) : countryGroups.length === 0 ? (
                 <div
                   className="rounded-2xl p-5 text-center"
                   style={{ backgroundColor: 'var(--md-sys-color-surface-container)' }}
                 >
-                  <p className="text-sm font-semibold">No matching servers</p>
-                  <p className="mt-1 text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    Try clearing your search or switching off filters.
+                  <p className="text-sm font-semibold">
+                    {filterMode === 'free'
+                      ? 'No free servers available right now'
+                      : 'No matching servers'}
                   </p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    {filterMode !== 'all'
+                      ? 'This filter hid every server. Show all servers, or pick a built-in relay instead.'
+                      : 'Clear your search, or pick a built-in relay from the Relays tab.'}
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+                    {(filterMode !== 'all' || searchQuery) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterMode('all');
+                          setSearchQuery('');
+                        }}
+                        className="m3e-interactive inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: 'var(--md-sys-color-primary-container)',
+                          color: 'var(--md-sys-color-on-primary-container)',
+                        }}
+                      >
+                        <span>Show all servers</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('relays')}
+                      className="m3e-interactive inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--md-sys-color-surface-container-high)',
+                        color: 'var(--md-sys-color-on-surface)',
+                      }}
+                    >
+                      <Radio size={13} />
+                      <span>Free relays</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-col gap-0.5" role="list" aria-label="Countries">
@@ -1274,6 +1393,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                             <div className="flex flex-col gap-1">
                               {group.logicals.map((logical) => {
                                 const locked = logical.Tier > maxTier;
+                                const logicalLoad = logical.Load ?? 0;
                                 const active = vpnState.activeTarget?.logicalId === logical.ID;
                                 return (
                                   <div
@@ -1301,8 +1421,8 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                                           <div
                                             className="h-full rounded-full"
                                             style={{
-                                              width: `${Math.min(100, Math.max(5, logical.Load))}%`,
-                                              backgroundColor: loadColor(logical.Load),
+                                              width: `${Math.min(100, Math.max(5, logicalLoad))}%`,
+                                              backgroundColor: loadColor(logicalLoad),
                                             }}
                                           />
                                         </div>
@@ -1312,7 +1432,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                                             color: 'var(--md-sys-color-on-surface-variant)',
                                           }}
                                         >
-                                          {logical.Load}%
+                                          {logicalLoad}%
                                         </span>
                                       </div>
                                     </div>
@@ -1566,8 +1686,26 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                 <p className="mt-1">
                   Tap any built-in relay below to route Firefox with remote DNS (`proxyDNS: true`),
                   WebRTC guard, NetShield, and Split Tunneling. No manual host/port setup required.
+                  Each relay is verified end-to-end, and if its local service is not running yet
+                  Firefox is switched back to a direct connection instead of being blocked.
                 </p>
               </div>
+
+              {vpnState.lastError && (
+                <div
+                  role="alert"
+                  className="rounded-2xl p-3 text-xs"
+                  style={{
+                    backgroundColor: 'var(--md-sys-color-error-container)',
+                    color: 'var(--md-sys-color-on-error-container)',
+                  }}
+                >
+                  <p className="flex items-start gap-2 font-semibold">
+                    <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                    <span className="min-w-0 break-words">{vpnState.lastError}</span>
+                  </p>
+                </div>
+              )}
 
               <div className="flex flex-col gap-1">
                 {relays.map((relay) => {
@@ -1610,11 +1748,24 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                           {relay.proxyType.toUpperCase()} {relay.host}:{relay.port}
                           {relay.proxyDNS ? ' · Remote DNS' : ''}
                         </p>
+                        {!active && RELAY_SETUP_HELP[relay.id] && (
+                          <a
+                            href={RELAY_SETUP_HELP[relay.id].url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold underline"
+                            style={{ color: 'var(--md-sys-color-primary)' }}
+                          >
+                            <span>{RELAY_SETUP_HELP[relay.id].label}</span>
+                            <ExternalLink size={10} />
+                          </a>
+                        )}
                       </div>
                       <button
                         type="button"
+                        disabled={relayBusyId !== null}
                         onClick={() => (active ? handleDisconnect() : handleConnectRelay(relay))}
-                        className="m3e-interactive flex min-h-9 shrink-0 items-center justify-center rounded-full px-3.5 text-xs font-semibold"
+                        className="m3e-interactive flex min-h-9 shrink-0 items-center justify-center rounded-full px-3.5 text-xs font-semibold disabled:opacity-60"
                         style={{
                           backgroundColor: active
                             ? 'var(--md-sys-color-surface)'
@@ -1624,7 +1775,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                             : 'var(--md-sys-color-on-primary)',
                         }}
                       >
-                        {active ? 'Disconnect' : 'Connect'}
+                        {active
+                          ? 'Disconnect'
+                          : relayBusyId === relay.id
+                            ? 'Testing...'
+                            : 'Connect'}
                       </button>
                     </div>
                   );

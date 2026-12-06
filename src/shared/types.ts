@@ -39,28 +39,37 @@ export interface ProxyCredentials {
 }
 
 export interface RawServer {
-  ID: string;
-  EntryIP: string;
-  ExitIP: string;
-  Domain: string;
-  Status: number;
-  Label?: string;
+  ID?: string | number;
+  EntryIP?: string;
+  ExitIP?: string;
+  Domain?: string;
+  Status?: number | string | null;
+  Label?: string | null;
+  /** Bitmask of disabled services. Bits 1 (OpenVPN/UDP) and 2 (WireGuard) mean "not accepting new Connects". */
+  ServicesDown?: number | null;
+  Load?: number | null;
 }
 
+/**
+ * Proton `/vpn/v2/logicals` shape. Most fields are optional on purpose:
+ * - `Servers` is `Server[] | undefined` in Proton's own types.
+ * - `Status` lives on v1 payloads only; v2 moved health into `StatusReference`/`Load`.
+ * Never treat a missing field as "offline", or every server disappears from the UI.
+ */
 export interface LogicalServer {
   ID: string;
   Name: string;
   EntryCountry: string;
   ExitCountry: string;
-  Domain: string;
+  Domain?: string;
   Tier: number;
   Features: number;
   Region?: string | null;
   City?: string | null;
-  Score: number;
-  Load: number;
-  Status: number;
-  Servers: RawServer[];
+  Score?: number;
+  Load?: number;
+  Status?: number | string | null;
+  Servers?: RawServer[];
 }
 
 export type RelayProxyScheme = 'socks' | 'https' | 'http';

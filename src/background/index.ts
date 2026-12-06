@@ -1,9 +1,14 @@
+import { verifyMaskedIp } from '../shared/relays';
 import type { RuntimeMessage } from '../shared/types';
 import { createProxyEngine } from './proxyEngine';
 import { createVpnStateMachine } from './stateMachine';
 import { getCachedCredentialsSync, getOrFetchProxyCredentials } from './tokenService';
 
-const machine = createVpnStateMachine();
+const machine = createVpnStateMachine({
+  // Extension fetches honour proxy.onRequest, so this round trip actually travels
+  // through the relay and proves the local port is listening.
+  probeRelay: (target) => verifyMaskedIp(target),
+});
 
 const proxyEngine = createProxyEngine({
   getSnapshot: () => machine.getEngineSnapshot(),
@@ -35,8 +40,19 @@ if (typeof browser !== 'undefined') {
   }
 
   if (browser.proxy?.onError) {
+    let recentProxyErrors: number[] = [];
     browser.proxy.onError.addListener((err) => {
       console.warn('[ProtonVPN-FF] Proxy error:', err.message);
+
+      // A local relay that dies mid-session would otherwise black-hole browsing.
+      // After a burst of proxy failures, re-probe the active relay and recover.
+      const now = Date.now();
+      recentProxyErrors = recentProxyErrors.filter((t) => now - t < 8_000);
+      recentProxyErrors.push(now);
+      if (recentProxyErrors.length >= 3) {
+        recentProxyErrors = [];
+        void machine.probeActiveRelay();
+      }
     });
   }
 

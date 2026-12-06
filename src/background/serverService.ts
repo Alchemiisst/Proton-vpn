@@ -69,8 +69,16 @@ export async function fetchLogicalServers(
       return refreshed;
     }
 
+    const logicals = Array.isArray(res.data?.LogicalServers) ? res.data.LogicalServers : [];
+
+    // Never let a truncated/empty payload wipe a good cache: the response is
+    // truncation-permitted, so an empty list is a transport artefact, not a real state.
+    if (logicals.length === 0 && existing && existing.logicals.length > 0) {
+      return existing;
+    }
+
     const cache: LogicalsCache = {
-      logicals: Array.isArray(res.data?.LogicalServers) ? res.data.LogicalServers : [],
+      logicals,
       lastModified: res.headers.get('Last-Modified'),
       statusId: res.data?.StatusID ?? null,
       cachedAt: Date.now(),
