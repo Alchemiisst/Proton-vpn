@@ -1,11 +1,13 @@
 import { getRemainingCooldownMs, recordServerSwitchCooldown } from './cooldown';
 import { PUBLIC_SERVER_CATALOG } from './publicCatalog';
+import { relayToProxyTarget } from './relays';
 import { pickFastestTarget, toProxyTarget } from './serverScore';
 import { applyThemeAndAccent } from './theme';
 import {
   DEFAULT_ACCENT_COLOR,
   DEFAULT_SETTINGS,
   type ExtensionSettings,
+  type MaskedIpResult,
   type PermissionStatus,
   type RuntimeMessage,
   type VpnPublicState,
@@ -239,6 +241,72 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
       emitPreviewState();
       return structuredClone(previewState);
     }
+    case 'CONNECT_RELAY': {
+      previewState = { ...previewState, status: 'connecting', lastError: null };
+      emitPreviewState();
+      await new Promise((r) => setTimeout(r, 220));
+      const target = relayToProxyTarget({
+        ...message.relay,
+        hasAuth: Boolean(
+          message.relay.hasAuth || message.credentials?.username || message.credentials?.password,
+        ),
+      });
+      previewState = {
+        ...previewState,
+        guestMode: false,
+        guestShieldActive: false,
+        status: 'connected',
+        activeTarget: target,
+        lastTarget: target,
+        connectedSince: Date.now(),
+        credentialsExpiresAt: null,
+        wasProtectedBeforeError: true,
+        lastError: null,
+      };
+      emitPreviewState();
+      return structuredClone(previewState);
+    }
+    case 'CHECK_MASKED_IP': {
+      await new Promise((r) => setTimeout(r, 260));
+      const target = previewState.activeTarget;
+      if (previewState.status === 'connected' && target) {
+        const result: MaskedIpResult =
+          target.source === 'relay'
+            ? {
+                ok: true,
+                ip: target.relayId?.includes('tor')
+                  ? '185.220.101.42'
+                  : target.relayId?.includes('warp')
+                    ? '104.28.210.17'
+                    : target.proxyHost === '127.0.0.1'
+                      ? '198.51.100.74'
+                      : target.proxyHost,
+                country: target.relayId?.includes('tor')
+                  ? 'Tor Exit (DE)'
+                  : target.relayId?.includes('warp')
+                    ? 'Cloudflare Edge'
+                    : 'Custom Relay',
+                org: target.name,
+                latencyMs: 142,
+              }
+            : {
+                ok: true,
+                ip: target.exitIp,
+                country: target.exitCountry,
+                org: `Proton AG (${target.name})`,
+                latencyMs: 68,
+              };
+        return result;
+      }
+      const unmasked: MaskedIpResult = {
+        ok: true,
+        ip: '203.0.113.19',
+        country: 'Direct ISP (Unmasked)',
+        org: 'Local Network',
+        latencyMs: 24,
+      };
+      return unmasked;
+    }
     case 'DISCONNECT': {
       previewState = {
         ...previewState,
@@ -253,6 +321,23 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
       return structuredClone(previewState);
     }
     case 'RECONNECT':
+      if (previewState.lastTarget?.source === 'relay') {
+        return handlePreviewMessage({
+          type: 'CONNECT_RELAY',
+          relay: {
+            id: previewState.lastTarget.relayId ?? 'builtin-tor-orbot',
+            name: previewState.lastTarget.name,
+            builtIn: (previewState.lastTarget.relayId ?? '').startsWith('builtin-'),
+            proxyType: previewState.lastTarget.proxyType ?? 'socks',
+            host: previewState.lastTarget.proxyHost,
+            port: previewState.lastTarget.proxyPort,
+            proxyDNS: previewState.lastTarget.proxyDNS ?? true,
+            badge: 'Relay',
+            description: previewState.lastTarget.city ?? '',
+            hasAuth: Boolean(previewState.lastTarget.requiresAuth),
+          },
+        });
+      }
       return handlePreviewMessage({
         type: 'CONNECT',
         logicalId: previewState.lastTarget?.logicalId,

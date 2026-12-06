@@ -63,6 +63,37 @@ export interface LogicalServer {
   Servers: RawServer[];
 }
 
+export type RelayProxyScheme = 'socks' | 'https' | 'http';
+
+export interface RelayPreset {
+  id: string;
+  name: string;
+  builtIn: boolean;
+  proxyType: RelayProxyScheme;
+  host: string;
+  port: number;
+  proxyDNS: boolean;
+  badge: string;
+  description: string;
+  hasAuth?: boolean;
+}
+
+export interface RelayCredentials {
+  username: string;
+  password: string;
+}
+
+export interface MaskedIpResult {
+  ok: boolean;
+  ip?: string;
+  country?: string;
+  countryCode?: string;
+  org?: string;
+  latencyMs: number;
+  error?: string;
+  hint?: string;
+}
+
 export interface ProxyTarget {
   logicalId: string;
   name: string;
@@ -77,6 +108,11 @@ export interface ProxyTarget {
   load: number;
   score: number;
   features: number;
+  source?: 'proton' | 'relay';
+  proxyType?: RelayProxyScheme;
+  proxyDNS?: boolean;
+  requiresAuth?: boolean;
+  relayId?: string;
 }
 
 export interface CountryGroup {
@@ -191,6 +227,8 @@ export type RuntimeMessage =
   | { type: 'TOGGLE_GUEST_SHIELD'; enabled: boolean }
   | { type: 'GET_SERVERS'; forceRefresh?: boolean }
   | { type: 'CONNECT'; logicalId?: string; country?: string }
+  | { type: 'CONNECT_RELAY'; relay: RelayPreset; credentials?: RelayCredentials }
+  | { type: 'CHECK_MASKED_IP' }
   | { type: 'DISCONNECT' }
   | { type: 'RECONNECT' }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<ExtensionSettings> }

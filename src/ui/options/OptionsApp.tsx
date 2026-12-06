@@ -10,6 +10,7 @@ import {
   Lock,
   Palette,
   Plus,
+  Radio,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -37,6 +38,13 @@ import {
   saveProfiles,
   validateProfileInput,
 } from '../../shared/profiles';
+import {
+  BUILT_IN_RELAYS,
+  readCustomRelays,
+  saveCustomRelays,
+  saveRelayCredentials,
+  validateRelayInput,
+} from '../../shared/relays';
 import { normalizeDomainInput } from '../../shared/splitTunnel';
 import {
   ACCENT_PRESETS,
@@ -47,6 +55,8 @@ import type {
   DnsPreset,
   ExtensionSettings,
   NetShieldLevel,
+  RelayPreset,
+  RelayProxyScheme,
   ThemeMode,
   VpnProfile,
   VpnPublicState,
@@ -89,17 +99,30 @@ export function OptionsApp() {
   // Accent hex draft (4.5)
   const [accentHexDraft, setAccentHexDraft] = useState('#b9a6ff');
 
+  // No-Account Relays & Custom Proxy state
+  const [customRelays, setCustomRelays] = useState<RelayPreset[]>([]);
+  const [relayName, setRelayName] = useState('');
+  const [relayScheme, setRelayScheme] = useState<RelayProxyScheme>('socks');
+  const [relayHost, setRelayHost] = useState('');
+  const [relayPort, setRelayPort] = useState('1080');
+  const [relayProxyDns, setRelayProxyDns] = useState(true);
+  const [relayUsername, setRelayUsername] = useState('');
+  const [relayPassword, setRelayPassword] = useState('');
+  const [relayError, setRelayError] = useState<string | null>(null);
+
   useEffect(() => {
     let mounted = true;
     Promise.all([
       sendRuntimeMessage<VpnPublicState>({ type: 'GET_STATE' }),
       readProfiles(),
-    ]).then(([state, loadedProfiles]) => {
+      readCustomRelays(),
+    ]).then(([state, loadedProfiles, loadedRelays]) => {
       if (!mounted) return;
       setVpnState(state);
       setDnsUrlDraft(state.settings.dnsCustomUrl);
       setAccentHexDraft(state.settings.accentColor);
       setProfiles(loadedProfiles);
+      setCustomRelays(loadedRelays);
       applyThemeAttribute(state.settings.theme, state.settings.accentColor);
     });
 
@@ -120,6 +143,57 @@ export function OptionsApp() {
     });
     setVpnState(next);
     applyThemeAttribute(next.settings.theme, next.settings.accentColor);
+  }
+
+  async function handleSaveCustomRelay(e: FormEvent) {
+    e.preventDefault();
+    const hasAuth = Boolean(relayUsername.trim() || relayPassword);
+    const result = validateRelayInput(
+      {
+        name: relayName,
+        proxyType: relayScheme,
+        host: relayHost,
+        port: Number(relayPort),
+        proxyDNS: relayProxyDns,
+        hasAuth,
+      },
+      customRelays,
+    );
+    if (!result.valid || !result.relay) {
+      setRelayError(result.error ?? 'Invalid custom proxy.');
+      return;
+    }
+
+    const nextRelays = [...customRelays, result.relay];
+    await saveCustomRelays(nextRelays);
+    if (hasAuth) {
+      await saveRelayCredentials(result.relay.id, {
+        username: relayUsername.trim(),
+        password: relayPassword,
+      });
+    }
+    setCustomRelays(nextRelays);
+    setRelayName('');
+    setRelayHost('');
+    setRelayPort(relayScheme === 'https' ? '443' : '1080');
+    setRelayUsername('');
+    setRelayPassword('');
+    setRelayError(null);
+  }
+
+  async function handleDeleteCustomRelay(id: string) {
+    const nextRelays = customRelays.filter((r) => r.id !== id);
+    await saveCustomRelays(nextRelays);
+    await saveRelayCredentials(id, null);
+    setCustomRelays(nextRelays);
+  }
+
+  async function handleConnectRelayFromOptions(relay: RelayPreset) {
+    const next = await sendRuntimeMessage<VpnPublicState>({
+      type: 'CONNECT_RELAY',
+      relay,
+    });
+    setVpnState(next);
   }
 
   async function handleAddRule(e: FormEvent) {
@@ -1273,6 +1347,222 @@ export function OptionsApp() {
             <M3ESwitch checked={item.checked} label={item.title} onChange={item.onChange} />
           </div>
         ))}
+      </section>
+
+      {/* BUILT-IN NO-ACCOUNT RELAYS & CUSTOM PROXY */}
+      <section
+        className="rounded-[28px] p-5"
+        style={{ backgroundColor: 'var(--md-sys-color-surface-container)' }}
+      >
+        <div className="flex items-start gap-2.5">
+          <Radio size={20} className="mt-0.5 shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
+          <div>
+            <h2 className="text-base font-bold">Built-In Free Relays &amp; Custom Proxy</h2>
+            <p className="mt-0.5 text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+              Connect to built-in local SOCKS5 relays (Tor / Orbot, Tor Browser, Cloudflare WARP,
+              SSH -D) with one click, or save your own HTTPS/SOCKS5/HTTP proxy. Optional proxy
+              credentials stay in browser.storage.session only.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-1">
+          {[...BUILT_IN_RELAYS, ...customRelays].map((relay) => {
+            const active =
+              vpnState.status === 'connected' &&
+              vpnState.activeTarget?.source === 'relay' &&
+              vpnState.activeTarget.relayId === relay.id;
+            return (
+              <div
+                key={relay.id}
+                className="m3e-segment-item flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
+                style={{ backgroundColor: 'var(--md-sys-color-surface-container-low)' }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-semibold">{relay.name}</span>
+                    <span
+                      className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                      style={{
+                        backgroundColor: 'var(--md-sys-color-secondary-container)',
+                        color: 'var(--md-sys-color-on-secondary-container)',
+                      }}
+                    >
+                      {relay.badge}
+                    </span>
+                  </div>
+                  <p className="font-mono-num text-[11px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    {relay.proxyType.toUpperCase()} {relay.host}:{relay.port}
+                    {relay.proxyDNS ? ' · Remote DNS' : ''}
+                    {relay.hasAuth ? ' · Session Auth' : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      active
+                        ? sendRuntimeMessage<VpnPublicState>({ type: 'DISCONNECT' }).then(setVpnState)
+                        : handleConnectRelayFromOptions(relay)
+                    }
+                    className="m3e-interactive min-h-8 rounded-full px-3 text-xs font-semibold"
+                    style={{
+                      backgroundColor: active
+                        ? 'var(--md-sys-color-tertiary-container)'
+                        : 'var(--md-sys-color-primary-container)',
+                      color: active
+                        ? 'var(--md-sys-color-on-tertiary-container)'
+                        : 'var(--md-sys-color-on-primary-container)',
+                    }}
+                  >
+                    {active ? 'Disconnect' : 'Connect'}
+                  </button>
+                  {!relay.builtIn && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${relay.name}`}
+                      onClick={() => handleDeleteCustomRelay(relay.id)}
+                      className="m3e-interactive flex h-8 w-8 items-center justify-center rounded-full"
+                      style={{ color: 'var(--md-sys-color-error)' }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <form onSubmit={handleSaveCustomRelay} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2" noValidate>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relay-name-input" className="text-xs font-semibold">
+              Custom proxy name
+            </label>
+            <input
+              id="relay-name-input"
+              type="text"
+              maxLength={40}
+              value={relayName}
+              onChange={(e) => setRelayName(e.target.value)}
+              placeholder="My Home VPS"
+              className="min-h-10 rounded-xl border px-3 text-base sm:text-sm"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relay-scheme-select" className="text-xs font-semibold">
+              Protocol
+            </label>
+            <select
+              id="relay-scheme-select"
+              value={relayScheme}
+              onChange={(e) => {
+                const next = e.target.value as RelayProxyScheme;
+                setRelayScheme(next);
+                setRelayPort(next === 'https' ? '443' : next === 'http' ? '8080' : '1080');
+              }}
+              className="min-h-10 rounded-xl border px-3 text-sm"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            >
+              <option value="socks">SOCKS5 (supports remote DNS)</option>
+              <option value="https">HTTPS Proxy</option>
+              <option value="http">HTTP Proxy</option>
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relay-host-input" className="text-xs font-semibold">
+              Host or IP
+            </label>
+            <input
+              id="relay-host-input"
+              type="text"
+              value={relayHost}
+              onChange={(e) => setRelayHost(e.target.value)}
+              placeholder="proxy.example.com or 127.0.0.1"
+              className="font-mono-num min-h-10 rounded-xl border px-3 text-base sm:text-sm"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relay-port-input" className="text-xs font-semibold">
+              Port
+            </label>
+            <input
+              id="relay-port-input"
+              type="number"
+              min={1}
+              max={65535}
+              value={relayPort}
+              onChange={(e) => setRelayPort(e.target.value)}
+              className="font-mono-num min-h-10 rounded-xl border px-3 text-base sm:text-sm"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relay-user-input" className="text-xs font-semibold">
+              Username (optional, session only)
+            </label>
+            <input
+              id="relay-user-input"
+              type="text"
+              value={relayUsername}
+              onChange={(e) => setRelayUsername(e.target.value)}
+              className="min-h-10 rounded-xl border px-3 text-base sm:text-sm"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relay-pass-input" className="text-xs font-semibold">
+              Password (optional, session only)
+            </label>
+            <input
+              id="relay-pass-input"
+              type="password"
+              value={relayPassword}
+              onChange={(e) => setRelayPassword(e.target.value)}
+              className="min-h-10 rounded-xl border px-3 text-base sm:text-sm"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            />
+          </div>
+
+          {relayScheme === 'socks' && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={relayProxyDns}
+                onChange={(e) => setRelayProxyDns(e.target.checked)}
+                className="h-4 w-4 accent-[var(--md-sys-color-primary)]"
+              />
+              <span>Proxy DNS when using SOCKS5 (proxyDNS: true, recommended)</span>
+            </label>
+          )}
+
+          {relayError && (
+            <p role="alert" className="text-xs font-medium sm:col-span-2" style={{ color: 'var(--md-sys-color-error)' }}>
+              {relayError}
+            </p>
+          )}
+
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              className="m3e-interactive flex min-h-10 items-center gap-1.5 rounded-full px-5 text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--md-sys-color-primary)',
+                color: 'var(--md-sys-color-on-primary)',
+              }}
+            >
+              <Plus size={15} />
+              <span>Save custom proxy</span>
+            </button>
+          </div>
+        </form>
       </section>
     </div>
   );
