@@ -82,9 +82,9 @@ const SAMPLE_LOGICALS: LogicalServer[] = [
 
 describe('serverScore port calculation & ranking', () => {
   it('computes 4443 + Label for standard servers and 443 for Secure Core', () => {
-    expect(computeProxyPort(SAMPLE_LOGICALS[0], SAMPLE_LOGICALS[0].Servers[0])).toBe(4446);
-    expect(computeProxyPort(SAMPLE_LOGICALS[1], SAMPLE_LOGICALS[1].Servers[0])).toBe(4443);
-    expect(computeProxyPort(SAMPLE_LOGICALS[2], SAMPLE_LOGICALS[2].Servers[0])).toBe(443);
+    expect(computeProxyPort(SAMPLE_LOGICALS[0], SAMPLE_LOGICALS[0].Servers?.[0])).toBe(4446);
+    expect(computeProxyPort(SAMPLE_LOGICALS[1], SAMPLE_LOGICALS[1].Servers?.[0])).toBe(4443);
+    expect(computeProxyPort(SAMPLE_LOGICALS[2], SAMPLE_LOGICALS[2].Servers?.[0])).toBe(443);
   });
 
   it('picks fastest server respecting Free vs Plus tier and Secure Core mode', () => {

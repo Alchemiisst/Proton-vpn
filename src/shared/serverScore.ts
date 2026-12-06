@@ -1,5 +1,10 @@
 import { PROXY_SECURE_CORE_PORT, PROXY_STANDARD_BASE_PORT } from '../config';
-import type { CountryGroup, LogicalServer, ProxyTarget, RawServer } from './types';
+import type {
+  CountryGroup,
+  LogicalServer,
+  ProxyTarget,
+  RawServer,
+} from './types';
 
 export const VPN_FEATURE = {
   SECURE_CORE: 1,
@@ -7,6 +12,9 @@ export const VPN_FEATURE = {
   P2P: 4,
   STREAMING: 8,
   IPV6: 16,
+  /** Servers reserved for censorship circumvention. Proton's own client never auto-picks them. */
+  RESTRICTED: 32,
+  ULTRA: 64,
 } as const;
 
 const COUNTRY_NAMES: Record<string, string> = {
@@ -81,12 +89,95 @@ export function getCountryName(code: string): string {
   }
 }
 
+/** Coerces the wildly inconsistent numeric fields Proton sends (number, string, null). */
+export function toFiniteNumber(value: unknown, fallback = 0): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : fallback;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+}
+
 export function isSecureCoreLogical(logical: LogicalServer): boolean {
-  return (logical.Features & VPN_FEATURE.SECURE_CORE) !== 0;
+  return (toFiniteNumber(logical.Features) & VPN_FEATURE.SECURE_CORE) !== 0;
 }
 
 export function isTorLogical(logical: LogicalServer): boolean {
-  return (logical.Features & VPN_FEATURE.TOR) !== 0;
+  return (toFiniteNumber(logical.Features) & VPN_FEATURE.TOR) !== 0;
+}
+
+export function isRestrictedLogical(logical: LogicalServer): boolean {
+  return (toFiniteNumber(logical.Features) & VPN_FEATURE.RESTRICTED) !== 0;
+}
+
+function logicalServers(logical: LogicalServer): RawServer[] {
+  return Array.isArray(logical.Servers)
+    ? logical.Servers.filter((server): server is RawServer => Boolean(server))
+    : [];
+}
+
+/**
+ * `Status > 0` plus the `ServicesDown` bitmask, mirroring Proton's own `isServerUp`.
+ * A missing Status is treated as "unknown, assume usable" instead of offline.
+ */
+export function isServerUp(server: RawServer | null | undefined): boolean {
+  if (!server) return false;
+  if (server.Status === undefined || server.Status === null) return true;
+  if (toFiniteNumber(server.Status) <= 0) return false;
+  const downMask = toFiniteNumber(server.ServicesDown, 0);
+  return (downMask & 3) === 0;
+}
+
+/** True when at least one physical server of the logical reports as healthy. */
+export function hasUpServer(logical: LogicalServer): boolean {
+  return logicalServers(logical).some(isServerUp);
+}
+
+/**
+ * Picks the physical server to tunnel through.
+ * Prefers a healthy server with a hostname, then any hostname, then any server,
+ * matching Proton's `pickServerInLogical` fallback behaviour.
+ */
+export function pickServerForLogical(logical: LogicalServer): RawServer | null {
+  const servers = logicalServers(logical);
+  if (servers.length === 0) return null;
+
+  const withDomain = servers.filter((server) => Boolean(server.Domain?.trim()));
+  const pool = withDomain.length > 0 ? withDomain : servers;
+  const upServers = pool.filter(isServerUp);
+  const candidates = upServers.length > 0 ? upServers : pool;
+
+  return [...candidates].sort(
+    (a, b) => toFiniteNumber(a.Load, 100) - toFiniteNumber(b.Load, 100),
+  )[0];
+}
+
+/** Resolves the HTTPS proxy hostname, falling back to the logical's own domain. */
+export function resolveProxyHost(
+  logical: LogicalServer,
+  server: RawServer | null = pickServerForLogical(logical),
+): string | null {
+  const host = (server?.Domain?.trim() || logical.Domain?.trim() || '').trim();
+  return host.length > 0 ? host : null;
+}
+
+/**
+ * A logical is usable when we can resolve a proxy hostname for it.
+ * Proton v2 omits `Status` entirely, so an absent value must never mean "offline".
+ */
+export function isLogicalOnline(logical: LogicalServer): boolean {
+  if (logical.Status === undefined || logical.Status === null) {
+    return Boolean(resolveProxyHost(logical));
+  }
+  const explicitlyOffline = toFiniteNumber(logical.Status) <= 0;
+  if (!explicitlyOffline) {
+    return Boolean(resolveProxyHost(logical));
+  }
+  // Stale `Status: 0` still allows a connection when a physical server reports healthy.
+  return hasUpServer(logical) && Boolean(resolveProxyHost(logical));
 }
 
 /**
@@ -94,18 +185,14 @@ export function isTorLogical(logical: LogicalServer): boolean {
  * - Secure Core logicals connect on port 443.
  * - Standard logicals connect on 4443 + numeric server.Label (4443-4454).
  */
-export function computeProxyPort(logical: LogicalServer, server: RawServer): number {
+export function computeProxyPort(logical: LogicalServer, server?: RawServer | null): number {
   if (isSecureCoreLogical(logical)) {
     return PROXY_SECURE_CORE_PORT;
   }
-  const label = (server.Label ?? '').trim();
+  const label = (server?.Label ?? '').toString().trim();
   const offset = /^\d+$/.test(label) ? parseInt(label, 10) : 0;
   const port = PROXY_STANDARD_BASE_PORT + offset;
   return port >= 1 && port <= 65535 ? port : PROXY_STANDARD_BASE_PORT;
-}
-
-export function isLogicalOnline(logical: LogicalServer): boolean {
-  return logical.Status === 1 && logical.Servers.some((s) => s.Status === 1 && Boolean(s.Domain));
 }
 
 export function isLogicalConnectable(
@@ -115,13 +202,15 @@ export function isLogicalConnectable(
 ): boolean {
   if (!isLogicalOnline(logical)) return false;
   if (isTorLogical(logical)) return false; // Browser HTTPS proxy does not route Tor nodes
-  if (logical.Tier > maxTier) return false;
+  if (isRestrictedLogical(logical)) return false; // Reserved for censorship-circumvention builds
+  if (toFiniteNumber(logical.Tier, 99) > maxTier) return false;
   return isSecureCoreLogical(logical) === secureCore;
 }
 
 export function toProxyTarget(logical: LogicalServer): ProxyTarget | null {
-  const server = logical.Servers.find((s) => s.Status === 1 && Boolean(s.Domain));
-  if (!server) return null;
+  const server = pickServerForLogical(logical);
+  const proxyHost = resolveProxyHost(logical, server);
+  if (!proxyHost) return null;
 
   return {
     logicalId: logical.ID,
@@ -129,14 +218,14 @@ export function toProxyTarget(logical: LogicalServer): ProxyTarget | null {
     entryCountry: logical.EntryCountry,
     exitCountry: logical.ExitCountry,
     city: logical.City ?? null,
-    exitIp: server.ExitIP,
-    proxyHost: server.Domain,
+    exitIp: server?.ExitIP?.trim() || proxyHost,
+    proxyHost,
     proxyPort: computeProxyPort(logical, server),
     secureCore: isSecureCoreLogical(logical),
-    tier: logical.Tier,
-    load: logical.Load,
-    score: logical.Score,
-    features: logical.Features,
+    tier: toFiniteNumber(logical.Tier, 0),
+    load: toFiniteNumber(logical.Load, 0),
+    score: toFiniteNumber(logical.Score, Number.POSITIVE_INFINITY),
+    features: toFiniteNumber(logical.Features, 0),
   };
 }
 
@@ -154,7 +243,7 @@ export function pickFastestTarget(
     if (!isLogicalConnectable(logical, options.maxTier, options.secureCore)) {
       return false;
     }
-    if (countryUpper && logical.ExitCountry.toUpperCase() !== countryUpper) {
+    if (countryUpper && logical.ExitCountry?.toUpperCase() !== countryUpper) {
       return false;
     }
     if (options.excludeLogicalId && logical.ID === options.excludeLogicalId) {
@@ -163,7 +252,15 @@ export function pickFastestTarget(
     return true;
   });
 
-  candidates.sort((a, b) => a.Score - b.Score || a.Load - b.Load);
+  // Healthy servers first, then Proton's own score, then load.
+  candidates.sort(
+    (a, b) =>
+      Number(hasUpServer(b)) - Number(hasUpServer(a)) ||
+      toFiniteNumber(a.Score, Number.POSITIVE_INFINITY) -
+        toFiniteNumber(b.Score, Number.POSITIVE_INFINITY) ||
+      toFiniteNumber(a.Load, 0) - toFiniteNumber(b.Load, 0),
+  );
+
   for (const candidate of candidates) {
     const target = toProxyTarget(candidate);
     if (target) return target;
@@ -183,10 +280,13 @@ export function groupByCountry(
   const map = new Map<string, LogicalServer[]>();
 
   for (const logical of logicals) {
-    if (!isLogicalOnline(logical) || isTorLogical(logical)) continue;
+    if (!isLogicalOnline(logical) || isTorLogical(logical) || isRestrictedLogical(logical)) {
+      continue;
+    }
     if (isSecureCoreLogical(logical) !== options.secureCore) continue;
 
-    const countryCode = logical.ExitCountry.toUpperCase();
+    const countryCode = (logical.ExitCountry ?? '').toUpperCase();
+    if (!countryCode) continue;
     const countryName = getCountryName(countryCode);
     if (q) {
       const hay = `${countryName} ${countryCode} ${logical.City ?? ''} ${logical.Name}`.toLowerCase();
@@ -200,20 +300,33 @@ export function groupByCountry(
 
   const groups: CountryGroup[] = [];
   for (const [countryCode, list] of map.entries()) {
-    list.sort((a, b) => a.Score - b.Score || a.Load - b.Load);
+    list.sort(
+      (a, b) =>
+        Number(hasUpServer(b)) - Number(hasUpServer(a)) ||
+        toFiniteNumber(a.Score, Number.POSITIVE_INFINITY) -
+          toFiniteNumber(b.Score, Number.POSITIVE_INFINITY) ||
+        toFiniteNumber(a.Load, 0) - toFiniteNumber(b.Load, 0),
+    );
     const cities = Array.from(
       new Set(list.map((l) => l.City).filter((c): c is string => Boolean(c))),
     ).sort();
-    const accessible = list.filter((l) => l.Tier <= options.maxTier);
-    const lowestLoad = list.reduce((min, l) => Math.min(min, l.Load), 100);
+    const accessible = list.filter(
+      (l) => toFiniteNumber(l.Tier, 99) <= options.maxTier,
+    );
+    const lowestLoad = list.reduce(
+      (min, l) => Math.min(min, toFiniteNumber(l.Load, 100)),
+      100,
+    );
 
     groups.push({
       countryCode,
       countryName: getCountryName(countryCode),
       serverCount: list.length,
       lowestLoad,
-      hasStreaming: list.some((l) => (l.Features & VPN_FEATURE.STREAMING) !== 0),
-      hasP2P: list.some((l) => (l.Features & VPN_FEATURE.P2P) !== 0),
+      hasStreaming: list.some(
+        (l) => (toFiniteNumber(l.Features) & VPN_FEATURE.STREAMING) !== 0,
+      ),
+      hasP2P: list.some((l) => (toFiniteNumber(l.Features) & VPN_FEATURE.P2P) !== 0),
       hasSecureCore: list.some((l) => isSecureCoreLogical(l)),
       lockedForFree: accessible.length === 0,
       cities,
@@ -227,4 +340,16 @@ export function groupByCountry(
   });
 
   return groups;
+}
+
+/** Human-readable plan label (Proton sometimes returns a lower-case plan slug). */
+export function formatPlanLabel(planName?: string | null): string {
+  const trimmed = (planName ?? '').trim();
+  if (!trimmed) return 'Proton VPN';
+  if (/^free$/i.test(trimmed) || /vpn[\s._-]*free/i.test(trimmed)) return 'Proton VPN Free';
+  if (/^(plus|vpnplus)$/i.test(trimmed) || /vpn[\s._-]*plus/i.test(trimmed)) {
+    return 'Proton VPN Plus';
+  }
+  if (/^unlimited$/i.test(trimmed)) return 'Proton VPN Unlimited';
+  return trimmed;
 }

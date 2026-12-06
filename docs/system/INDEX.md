@@ -44,7 +44,7 @@
 | `public/rulesets/netshield-ads.json` | 1 |
 | `public/rulesets/netshield-malware.json` | 1 |
 | `public/rulesets/netshield-trackers.json` | 1 |
-| `releases/proton-vpn-firefox-1.0.0.xpi` | binary |
+| `releases/proton-vpn-firefox-1.0.1.xpi` | binary |
 | `scripts/build-extension.mjs` | 70 |
 | `scripts/build-netshield.d.mts` | 19 |
 | `scripts/build-netshield.mjs` | 317 |

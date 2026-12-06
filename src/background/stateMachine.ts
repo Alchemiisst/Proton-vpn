@@ -1,6 +1,7 @@
 import { ALARM_NAMES, LOADS_REFRESH_INTERVAL_MINUTES } from '../config';
 import { getRemainingCooldownMs, recordServerSwitchCooldown } from '../shared/cooldown';
 import {
+  buildRelayUnreachableHint,
   readRelayCredentialsMap,
   relayToProxyTarget,
   saveRelayCredentials,
@@ -78,6 +79,11 @@ export interface StateMachineDeps {
   openTab?: (url: string) => Promise<void>;
   notify?: (title: string, message: string) => Promise<void>;
   updateActionBadge?: (status: VpnStatus, countryCode?: string, guestShield?: boolean) => Promise<void>;
+  /**
+   * Optional live tunnel probe through the active proxy.onRequest route.
+   * Supplied by the background entrypoint; omitted in unit tests.
+   */
+  probeRelay?: (target: ProxyTarget) => Promise<MaskedIpResult>;
 }
 
 function getBrowser(): typeof browser | undefined {
@@ -251,7 +257,18 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     ].slice(0, MAX_RECENTS);
   }
 
-  async function hydrate(): Promise<VpnPublicState> {
+  let hydrationInFlight: Promise<VpnPublicState> | null = null;
+
+  function hydrate(): Promise<VpnPublicState> {
+    // Concurrent callers (startup event, onInstalled, popup GET_STATE) must not
+    // interleave and clobber an in-progress connection.
+    hydrationInFlight ??= hydrateInternal().finally(() => {
+      hydrationInFlight = null;
+    });
+    return hydrationInFlight;
+  }
+
+  async function hydrateInternal(): Promise<VpnPublicState> {
     // Hydrate order: session first (credentials, relay auth & access token), then local
     await hydrateCredentials();
     relayCredentialsCache = await readRelayCredentialsMap();
@@ -287,15 +304,17 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       const relayTarget = storedState.activeTarget;
       if (relayTarget.requiresAuth) {
         const hasCreds = Boolean(relayTarget.relayId && relayCredentialsCache[relayTarget.relayId]);
-        if (!hasCreds && settings.killSwitch) {
+        if (!hasCreds) {
+          // Credentials live in storage.session only, so they never survive a restart.
           guestMode = false;
           guestShieldActive = false;
-          status = 'kill_switch';
           activeTarget = null;
           connectedSince = null;
-          wasProtectedBeforeError = true;
-          lastError =
-            'Custom proxy credentials expired after restart. Kill Switch is blocking traffic.';
+          wasProtectedBeforeError = settings.killSwitch;
+          status = settings.killSwitch ? 'kill_switch' : session ? 'disconnected' : 'logged_out';
+          lastError = settings.killSwitch
+            ? 'Custom proxy credentials expired after restart. Kill Switch is blocking traffic.'
+            : 'Custom proxy credentials expired after restart. Re-enter them in Options to reconnect.';
           await persist();
           await syncVisuals();
           return getPublicState();
@@ -311,6 +330,13 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       lastError = null;
       await persist();
       await syncVisuals();
+
+      // The local daemon may have stopped while Firefox was closed: verify in the
+      // background so a stale relay can never black-hole the first page load.
+      if (!relayTarget.requiresAuth) {
+        void probeActiveRelay().catch(() => undefined);
+      }
+
       return getPublicState();
     }
 
@@ -443,6 +469,10 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       return getPublicState();
     }
 
+    if (status === 'connecting') {
+      return getPublicState();
+    }
+
     const previousLogicalId = activeTarget?.logicalId ?? lastTarget?.logicalId ?? null;
 
     status = 'connecting';
@@ -474,8 +504,13 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       }
 
       if (!target) {
+        const freeOnly = session.maxTier < 2;
         throw new Error(
-          'No available Proton VPN server matched your plan and filter settings.',
+          cache.logicals.length === 0
+            ? 'Proton returned no servers for this account. Pull to refresh or sign in again.'
+            : freeOnly
+              ? 'No free Proton server is reachable right now. Try again in a moment, or use a built-in relay from the Relays tab.'
+              : 'No available Proton VPN server matched your plan and filter settings.',
         );
       }
 
@@ -522,6 +557,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   async function connectRelay(
     relay: RelayPreset,
     credentials?: RelayCredentials,
+    options: { skipProbe?: boolean } = {},
   ): Promise<VpnPublicState> {
     if (credentials) {
       relayCredentialsCache = await saveRelayCredentials(relay.id, credentials);
@@ -552,6 +588,41 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     await persist();
     await syncVisuals();
 
+    // Verify the tunnel end-to-end. A built-in relay points at a local daemon that may
+    // not be running; without this check Firefox would black-hole every request behind a
+    // dead proxy. On failure we drop straight back to direct traffic with a fix hint.
+    if (!options.skipProbe && deps.probeRelay) {
+      let probe: MaskedIpResult;
+      try {
+        probe = await deps.probeRelay(target);
+      } catch (err) {
+        probe = {
+          ok: false,
+          latencyMs: 0,
+          error: err instanceof Error ? err.message : 'Relay probe failed.',
+          hint: buildRelayUnreachableHint(target),
+        };
+      }
+
+      if (!probe.ok) {
+        activeTarget = null;
+        connectedSince = null;
+        wasProtectedBeforeError = false;
+        status = session ? 'disconnected' : 'logged_out';
+        lastError = `${relay.name} is not reachable at ${target.proxyHost}:${target.proxyPort}. ${
+          probe.hint ?? buildRelayUnreachableHint(target)
+        }`.trim();
+        await persist();
+        await syncVisuals();
+
+        if (settings.notifications) {
+          await notify('Relay not reachable', `${relay.name} is offline. Traffic is direct again.`);
+        }
+
+        return getPublicState();
+      }
+    }
+
     if (settings.notifications) {
       await notify(
         'Relay Tunnel Active',
@@ -562,7 +633,43 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     return getPublicState();
   }
 
+  async function probeActiveRelay(): Promise<MaskedIpResult> {
+    if (!activeTarget || activeTarget.source !== 'relay' || !deps.probeRelay) {
+      return { ok: false, latencyMs: 0, error: 'No active relay to test.', hint: buildRelayUnreachableHint(activeTarget) };
+    }
+    let result: MaskedIpResult;
+    try {
+      result = await deps.probeRelay(activeTarget);
+    } catch (err) {
+      result = {
+        ok: false,
+        latencyMs: 0,
+        error: err instanceof Error ? err.message : 'Relay probe failed.',
+        hint: buildRelayUnreachableHint(activeTarget),
+      };
+    }
+
+    if (!result.ok && activeTarget?.source === 'relay') {
+      const failedName = activeTarget.name;
+      activeTarget = null;
+      connectedSince = null;
+      wasProtectedBeforeError = false;
+      status = session ? 'disconnected' : 'logged_out';
+      lastError = `${failedName} is not reachable. ${
+        result.hint ?? buildRelayUnreachableHint(lastTarget)
+      }`.trim();
+      await persist();
+      await syncVisuals();
+    }
+
+    return result;
+  }
+
   async function checkMaskedIp(): Promise<MaskedIpResult> {
+    // A dead local relay must never leave the browser black-holed: recover on failed checks.
+    if (activeTarget?.source === 'relay' && deps.probeRelay) {
+      return probeActiveRelay();
+    }
     return verifyMaskedIp(activeTarget, deps.fetchImpl);
   }
 
@@ -624,6 +731,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       guestMode = false;
       guestShieldActive = false;
       status = 'disconnected';
+      activeTarget = null;
+      connectedSince = null;
       lastError = null;
       wasProtectedBeforeError = false;
       await persist();
@@ -839,6 +948,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     connect,
     connectRelay,
     checkMaskedIp,
+    probeActiveRelay,
     disconnect,
     reconnect,
     startSignIn,

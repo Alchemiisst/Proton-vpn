@@ -200,11 +200,22 @@ export async function consumeFork(
     ]);
 
     if (vpnRes.status === 'fulfilled' && vpnRes.value.data?.VPN) {
-      const rawTier = vpnRes.value.data.VPN.MaxTier ?? 0;
-      maxTier = rawTier >= 2 ? 2 : rawTier === 1 ? 1 : 0;
+      const vpnInfo = vpnRes.value.data.VPN;
+      const planLabel = `${vpnInfo.PlanTitle ?? ''} ${vpnInfo.PlanName ?? ''}`.toLowerCase();
+      const rawTier = vpnInfo.MaxTier;
+
+      if (typeof rawTier === 'number' && Number.isFinite(rawTier)) {
+        maxTier = rawTier >= 2 ? 2 : rawTier === 1 ? 1 : 0;
+      } else if (planLabel.includes('free')) {
+        // Defensive: some Free plans omit MaxTier, which must never be read as "Plus".
+        maxTier = 0;
+      } else if (planLabel.includes('plus') || planLabel.includes('unlimited')) {
+        maxTier = 2;
+      }
+
       planName =
-        vpnRes.value.data.VPN.PlanTitle ||
-        vpnRes.value.data.VPN.PlanName ||
+        vpnInfo.PlanTitle ||
+        vpnInfo.PlanName ||
         (maxTier >= 2 ? 'Proton VPN Plus' : 'Proton VPN Free');
     }
 

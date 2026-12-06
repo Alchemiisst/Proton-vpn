@@ -109,6 +109,7 @@ export function OptionsApp() {
   const [relayUsername, setRelayUsername] = useState('');
   const [relayPassword, setRelayPassword] = useState('');
   const [relayError, setRelayError] = useState<string | null>(null);
+  const [relayConnectingId, setRelayConnectingId] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -182,6 +183,11 @@ export function OptionsApp() {
   }
 
   async function handleDeleteCustomRelay(id: string) {
+    // Drop the tunnel first so Firefox is never left pointing at a deleted proxy.
+    if (vpnState?.activeTarget?.relayId === id) {
+      const next = await sendRuntimeMessage<VpnPublicState>({ type: 'DISCONNECT' });
+      setVpnState(next);
+    }
     const nextRelays = customRelays.filter((r) => r.id !== id);
     await saveCustomRelays(nextRelays);
     await saveRelayCredentials(id, null);
@@ -189,11 +195,16 @@ export function OptionsApp() {
   }
 
   async function handleConnectRelayFromOptions(relay: RelayPreset) {
-    const next = await sendRuntimeMessage<VpnPublicState>({
-      type: 'CONNECT_RELAY',
-      relay,
-    });
-    setVpnState(next);
+    setRelayConnectingId(relay.id);
+    try {
+      const next = await sendRuntimeMessage<VpnPublicState>({
+        type: 'CONNECT_RELAY',
+        relay,
+      });
+      setVpnState(next);
+    } finally {
+      setRelayConnectingId(null);
+    }
   }
 
   async function handleAddRule(e: FormEvent) {
@@ -1366,6 +1377,19 @@ export function OptionsApp() {
           </div>
         </div>
 
+        {vpnState.lastError && (
+          <p
+            role="alert"
+            className="mt-3 rounded-xl px-3 py-2 text-xs font-medium"
+            style={{
+              backgroundColor: 'var(--md-sys-color-error-container)',
+              color: 'var(--md-sys-color-on-error-container)',
+            }}
+          >
+            {vpnState.lastError}
+          </p>
+        )}
+
         <div className="mt-4 flex flex-col gap-1">
           {[...BUILT_IN_RELAYS, ...customRelays].map((relay) => {
             const active =
@@ -1400,12 +1424,13 @@ export function OptionsApp() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={relayConnectingId !== null}
                     onClick={() =>
                       active
                         ? sendRuntimeMessage<VpnPublicState>({ type: 'DISCONNECT' }).then(setVpnState)
                         : handleConnectRelayFromOptions(relay)
                     }
-                    className="m3e-interactive min-h-8 rounded-full px-3 text-xs font-semibold"
+                    className="m3e-interactive min-h-8 rounded-full px-3 text-xs font-semibold disabled:opacity-60"
                     style={{
                       backgroundColor: active
                         ? 'var(--md-sys-color-tertiary-container)'
@@ -1415,7 +1440,11 @@ export function OptionsApp() {
                         : 'var(--md-sys-color-on-primary-container)',
                     }}
                   >
-                    {active ? 'Disconnect' : 'Connect'}
+                    {active
+                      ? 'Disconnect'
+                      : relayConnectingId === relay.id
+                        ? 'Testing...'
+                        : 'Connect'}
                   </button>
                   {!relay.builtIn && (
                     <button

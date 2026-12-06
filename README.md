@@ -24,7 +24,7 @@ A Firefox-native Manifest V3 Proton VPN browser extension for **Desktop Firefox 
 ```bash
 npm install
 npm run verify        # tsc --noEmit + 36 Vitest tests + Vite/esbuild build + web-ext lint
-npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.0.xpi
+npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.1.xpi
 ```
 
 To regenerate the pinned NetShield static rulesets (committed so `npm run build` needs no network):
@@ -43,9 +43,9 @@ Serves the interactive Material 3 Expressive workbench on `http://0.0.0.0:5173`.
 
 ## Install in Firefox
 
-Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.0.xpi`**
+Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.1.xpi`**
 
-- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.0.xpi` from file).
+- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.1.xpi` from file).
 - **Desktop Firefox (Temporary Load)**: Open `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on...** -> select `dist-firefox/manifest.json`.
 - **Release Firefox / Release Firefox for Android (AMO Unlisted Signing)**:
 
@@ -56,6 +56,15 @@ npx web-ext sign \
   --api-key "$AMO_JWT_ISSUER" \
   --api-secret "$AMO_JWT_SECRET"
 ```
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `Proxy Server Refused Connection` after tapping a built-in relay | The local daemon the relay points at is not running (`127.0.0.1:9050` Orbot/Tor, `:9150` Tor Browser, `:40000` WARP proxy mode, `:1080` `ssh -D`) | Since v1.0.1 every relay connect is verified end-to-end and Firefox is automatically returned to a direct connection when the probe fails, with the exact port and setup hint in the popup. Install/start Orbot (Android), Tor Browser, or `warp-cli mode proxy && warp-cli connect`, then tap **Connect** again. |
+| `Connection issue: No available Proton VPN server matched your plan and filter settings` or an empty server list for a Free (`$0`) account | Proton's `/vpn/v2/logicals` response omits `Status` and may omit `Servers`/`domain` details per server; the extension previously treated "missing" as "offline", hiding every Free location | Fixed in v1.0.1: availability now mirrors Proton's own client (missing `Status` is not offline, `ServicesDown` bitmask respected, logical domain used when per-server hosts are absent), and an empty/truncated payload can no longer overwrite a good cache. |
+| `Free (0)` chip, or "No servers loaded yet" | Signed out, or the logicals request failed | Sign in with a free Proton account (`$0`), then use **Refresh servers**. The empty state now distinguishes "not loaded" from "filtered to nothing" and offers one-tap recovery. |
+| Built-in relay card keeps showing `Testing...` | The 5 s tunnel probe is still running | Wait for the result, then tap **Connect** again after starting the local service. |
 
 ## Architecture & Legal Docs
 
@@ -69,4 +78,4 @@ npx web-ext sign \
 | `src/shared/` | Pure domain modules (`splitTunnel`, `serverScore`, `dns`, `profiles`, `theme`, `cooldown`, `storage`, `types`) |
 | `src/background/` | Event Page (`apiClient`, `authService`, `tokenService`, `serverService`, `netshieldService`, `privacyGuard`, `proxyEngine`, `stateMachine`) |
 | `src/ui/` | Material 3 Expressive React 19 + Tailwind CSS v4 surfaces (`popup`, `options`, `blocked`, `preview`) |
-| `tests/` | 11 Vitest suites (36 tests) covering proxy routing, auth, token hardening, NetShield, DNS, profiles, cooldown, and theme contrast |
+| `tests/` | 13 Vitest suites (49 tests) covering proxy routing, live relay verification, Proton v2 logicals parsing, auth, token hardening, NetShield, DNS, profiles, cooldown, and theme contrast |
