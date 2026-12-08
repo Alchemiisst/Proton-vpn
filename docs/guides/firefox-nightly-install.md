@@ -2,8 +2,8 @@
 
 This extension ships in Firefox's native **`.xpi`** package format at:
 
-- `releases/proton-vpn-firefox-1.0.1.xpi` (ready to download and install directly)
-- `web-ext-artifacts/proton-vpn-firefox-1.0.1.xpi` (rebuilt locally via `npm run pack:firefox`)
+- `releases/proton-vpn-firefox-1.0.2.xpi` (ready to download and install directly)
+- `web-ext-artifacts/proton-vpn-firefox-1.0.2.xpi` (rebuilt locally via `npm run pack:firefox`)
 
 Because Firefox Nightly supports installing unsigned `.xpi` packages directly for personal testing (verified against [Mozilla Add-on Signing docs](https://support.mozilla.org/en-US/kb/add-on-signing-in-firefox) and [Firefox Extension Workshop](https://extensionworkshop.com/documentation/publish/install-self-distributed/)), you can install it permanently in under 60 seconds without submitting it to AMO.
 
@@ -21,8 +21,8 @@ Because Firefox Nightly supports installing unsigned `.xpi` packages directly fo
    - Double-click (or click the toggle button) to change its value from `true` to **`false`**.
 2. **Install the `.xpi` file**
    - Open `about:addons` (or press `Ctrl+Shift+A` / `Cmd+Shift+A`).
-   - Click the **Gear icon** in the top-right corner and select **Install Add-on From File...** (or drag and drop `proton-vpn-firefox-1.0.1.xpi` directly onto the Add-ons tab).
-   - Select **`releases/proton-vpn-firefox-1.0.1.xpi`**.
+   - Click the **Gear icon** in the top-right corner and select **Install Add-on From File...** (or drag and drop `proton-vpn-firefox-1.0.2.xpi` directly onto the Add-ons tab).
+   - Select **`releases/proton-vpn-firefox-1.0.2.xpi`**.
    - Click **Add** when Firefox prompts for permissions (`proxy`, `privacy`, `webRequest`, `webRequestBlocking`, `alarms`, `storage`).
 3. **Allow in Private Windows (Recommended)**
    - In `about:addons`, click **Proton VPN for Firefox**.
@@ -38,16 +38,16 @@ Because Firefox Nightly supports installing unsigned `.xpi` packages directly fo
 ## Option B: Firefox Nightly for Android (142+)
 
 1. **Download the `.xpi` to your Android phone**
-   - Save `releases/proton-vpn-firefox-1.0.1.xpi` to your device's **Downloads** folder.
+   - Save `releases/proton-vpn-firefox-1.0.2.xpi` to your device's **Downloads** folder.
 2. **Disable signature check in Firefox Nightly for Android**
    - Type `about:config` in the Firefox Nightly address bar.
    - Search for `xpinstall.signatures.required` and toggle it to **`false`**.
 3. **Unlock the Hidden Install-from-File Menu**
    - Open **Menu (⋮)** -> **Settings** -> **About Firefox Nightly**.
    - Tap the **Firefox Nightly logo 5 times** quickly until you see *"Debug menu enabled"*.
-4. **Install `proton-vpn-firefox-1.0.1.xpi`**
+4. **Install `proton-vpn-firefox-1.0.2.xpi`**
    - Go back to **Settings** -> tap **Install extension from file**.
-   - Select `proton-vpn-firefox-1.0.1.xpi` from your Downloads folder.
+   - Select `proton-vpn-firefox-1.0.2.xpi` from your Downloads folder.
    - Tap **Add** on the permissions prompt, then confirm **Allow in private browsing** if desired.
 
 ---

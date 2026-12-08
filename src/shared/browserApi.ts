@@ -58,6 +58,8 @@ let previewState: VpnPublicState = {
     malware: 1,
   },
   cooldownStartByTier: {},
+  hydrated: true,
+  sessionExpired: false,
 };
 
 function emitPreviewState(): void {
@@ -169,6 +171,24 @@ async function handlePreviewMessage(message: RuntimeMessage): Promise<unknown> {
     }
     case 'GET_SERVERS':
       return { servers: PUBLIC_SERVER_CATALOG, cachedAt: Date.now() };
+    case 'SIMULATE_SESSION_EXPIRED': {
+      previewState = {
+        ...previewState,
+        status: 'logged_out',
+        session: null,
+        guestMode: false,
+        guestShieldActive: false,
+        activeTarget: null,
+        connectedSince: null,
+        credentialsExpiresAt: null,
+        wasProtectedBeforeError: false,
+        sessionExpired: true,
+        lastError: 'Your Proton session expired. Sign in again to reconnect.',
+        hydrated: true,
+      };
+      emitPreviewState();
+      return structuredClone(previewState);
+    }
     case 'CONNECT': {
       const currentSession = previewState.session;
       if (!currentSession) return structuredClone(previewState);

@@ -213,6 +213,10 @@ export interface VpnPublicState {
   wasProtectedBeforeError: boolean;
   netshieldStats: NetShieldStats;
   cooldownStartByTier: Record<string, number>;
+  /** False while the background page is still restoring the persisted session. */
+  hydrated: boolean;
+  /** Proton explicitly invalidated the refresh token; a fresh sign-in is required. */
+  sessionExpired: boolean;
 }
 
 export interface PermissionStatus {
@@ -245,6 +249,7 @@ export type RuntimeMessage =
   | { type: 'APPLY_PROFILE'; profile: VpnProfile }
   | { type: 'CHECK_PERMISSIONS' }
   | { type: 'SIMULATE_SLEEP_ERROR' }
+  | { type: 'SIMULATE_SESSION_EXPIRED' }
   | { type: 'PROTON_FORK_RELAY'; payload: ForkPayload; token?: string; extension?: string };
 
 export interface ForkRelayResult {

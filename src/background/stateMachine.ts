@@ -26,9 +26,11 @@ import {
   type VpnStatus,
 } from '../shared/types';
 import {
+  clearSessionExpiredNotice,
   consumeFork,
   createAuthorizeUrl,
   readSession,
+  readSessionExpiredNotice,
   refreshSession,
   revokeRemoteSession,
 } from './authService';
@@ -59,6 +61,20 @@ import {
 
 const STATE_STORAGE_KEY = 'proton_vpn_state_v1';
 const MAX_RECENTS = 6;
+
+/** Messages that mutate or read live session state and therefore require hydration first. */
+const HYDRATION_AWARE_MESSAGES: ReadonlySet<RuntimeMessage['type']> = new Set([
+  'CONNECT',
+  'CONNECT_RELAY',
+  'DISCONNECT',
+  'RECONNECT',
+  'GET_SERVERS',
+  'CHECK_MASKED_IP',
+  'APPLY_PROFILE',
+  'TOGGLE_GUEST_SHIELD',
+  'UPDATE_SETTINGS',
+  'SIGN_OUT',
+]);
 
 interface PersistedState {
   status: VpnStatus;
@@ -181,6 +197,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   let proxyConflictWarning: string | null = null;
   let wasProtectedBeforeError = false;
   let cooldownStartByTier: Record<string, number> = {};
+  let hydratedOnce = false;
+  let sessionExpired = false;
 
   async function persist(): Promise<void> {
     const payload: PersistedState = {
@@ -224,6 +242,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       wasProtectedBeforeError,
       netshieldStats: getNetshieldStats(),
       cooldownStartByTier: { ...cooldownStartByTier },
+      hydrated: hydratedOnce,
+      sessionExpired,
     };
   }
 
@@ -262,10 +282,25 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   function hydrate(): Promise<VpnPublicState> {
     // Concurrent callers (startup event, onInstalled, popup GET_STATE) must not
     // interleave and clobber an in-progress connection.
-    hydrationInFlight ??= hydrateInternal().finally(() => {
+    hydrationInFlight ??= (async () => {
+      await hydrateInternal();
+      hydratedOnce = true;
+      const state = getPublicState();
+      // Tell any already-open popup that restoring finished, so it never stays on
+      // the signed-out welcome screen just because it asked too early.
+      broadcastState();
+      return state;
+    })().finally(() => {
       hydrationInFlight = null;
     });
     return hydrationInFlight;
+  }
+
+  /** Retry a session restore that failed for a transient reason (offline boot, 5xx, 429). */
+  function scheduleSessionRetry(): void {
+    const b = getBrowser();
+    if (!b?.alarms) return;
+    b.alarms.create(ALARM_NAMES.RENEW_CREDENTIALS, { when: Date.now() + 15_000 });
   }
 
   async function hydrateInternal(): Promise<VpnPublicState> {
@@ -279,6 +314,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     ]);
 
     session = storedSession;
+    sessionExpired = storedSession ? false : Boolean(await readSessionExpiredNotice());
     proxyConflictWarning = conflict;
     settings = mergeSettings(storedState?.settings);
     recentLogicalIds = Array.isArray(storedState?.recentLogicalIds)
@@ -345,35 +381,41 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     if (session && !session.accessToken) {
       try {
         const refreshed = await refreshSession(deps.fetchImpl);
-        if (!refreshed) {
+        if (refreshed) {
+          session = refreshed;
+          sessionExpired = false;
+        } else {
+          // Proton explicitly invalidated the refresh token, and only that signs out.
           session = null;
+          sessionExpired = true;
           if (shouldMaintainProtection && settings.killSwitch) {
             status = 'kill_switch';
             activeTarget = null;
             connectedSince = null;
             wasProtectedBeforeError = true;
-            lastError = 'Session could not be refreshed on startup. Kill Switch is blocking traffic.';
+            lastError = 'Your Proton session expired. Sign in again to restore protection.';
             await persist();
             await syncVisuals();
             return getPublicState();
           }
-        } else {
-          session = refreshed;
         }
       } catch (err) {
+        // Transient failure (offline at boot, 5xx, 429): keep the stored session,
+        // surface a soft message, and retry automatically instead of signing out.
+        sessionExpired = false;
+        lastError =
+          'Could not reach Proton to restore your session yet. Retrying automatically in 15 seconds.';
+        scheduleSessionRetry();
         if (shouldMaintainProtection && settings.killSwitch) {
           status = 'kill_switch';
           activeTarget = null;
           connectedSince = null;
           wasProtectedBeforeError = true;
-          lastError =
-            err instanceof Error
-              ? err.message
-              : 'Session refresh failed on startup. Kill Switch active.';
           await persist();
           await syncVisuals();
           return getPublicState();
         }
+        void err;
       }
     }
 
@@ -385,7 +427,9 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         activeTarget = null;
         connectedSince = null;
         wasProtectedBeforeError = false;
-        lastError = null;
+        lastError = sessionExpired
+          ? 'Your Proton session expired. Sign in again to reconnect.'
+          : null;
       }
     } else if (storedState?.status === 'kill_switch') {
       guestMode = false;
@@ -416,7 +460,11 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
       status = 'disconnected';
       activeTarget = null;
       connectedSince = null;
-      lastError = null;
+      // Keep a soft "restoring failed, retrying" message when the access token is
+      // still missing; clear stale errors once the session is fully usable again.
+      if (session.accessToken) {
+        lastError = null;
+      }
     }
 
     await persist();
@@ -728,6 +776,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     const base = token ? { token } : {};
     try {
       session = await consumeFork(payload, deps.fetchImpl);
+      sessionExpired = false;
+      await clearSessionExpiredNotice().catch(() => undefined);
       guestMode = false;
       guestShieldActive = false;
       status = 'disconnected';
@@ -761,6 +811,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
   async function signOut(): Promise<VpnPublicState> {
     await revokeRemoteSession(deps.fetchImpl);
+    await clearSessionExpiredNotice().catch(() => undefined);
+    sessionExpired = false;
     await clearProxyCredentials();
     await clearLogicalsCache();
     resetNetshieldStats();
@@ -867,6 +919,18 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
   async function handleAlarm(alarmName: string): Promise<void> {
     if (!session || activeTarget?.source === 'relay') return;
+
+    // A transient failure while restoring the session at boot parks us in kill_switch:
+    // retry once the network is back instead of making the user tap Reconnect.
+    if (alarmName === ALARM_NAMES.RENEW_CREDENTIALS && status === 'kill_switch' && lastTarget) {
+      try {
+        await reconnect();
+      } catch {
+        // Still fail-closed; a later alarm or manual reconnect will retry.
+      }
+      return;
+    }
+
     if (alarmName === ALARM_NAMES.RENEW_CREDENTIALS && status === 'connected') {
       try {
         await getOrFetchProxyCredentials({ forceRefresh: true, fetchImpl: deps.fetchImpl });
@@ -889,6 +953,16 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   }
 
   async function handleMessage(message: RuntimeMessage): Promise<unknown> {
+    // Actions must run against the restored session, never the boot-time placeholder,
+    // otherwise Connect right after Firefox starts answers "Sign in first".
+    if (HYDRATION_AWARE_MESSAGES.has(message.type)) {
+      try {
+        await hydrate();
+      } catch {
+        // Fall through with whatever state is available.
+      }
+    }
+
     switch (message.type) {
       case 'GET_STATE':
         return getPublicState();

@@ -106,6 +106,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   const [ipCheckLoading, setIpCheckLoading] = useState(false);
   const [ipCheckResult, setIpCheckResult] = useState<MaskedIpResult | null>(null);
   const [relayBusyId, setRelayBusyId] = useState<string | null>(null);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [serversLoading, setServersLoading] = useState(false);
   const [serversError, setServersError] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PermissionStatus | null>(null);
@@ -142,6 +143,24 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
 
       if (state.session || state.guestMode) {
         await loadServers(false);
+      }
+
+      // The background page may still be restoring the persisted session (it refreshes
+      // the 20-minute access token on boot). Never flash the signed-out screen for that.
+      if (!state.hydrated) {
+        for (let attempt = 0; attempt < 15 && mounted; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const next = await sendRuntimeMessage<VpnPublicState>({ type: 'GET_STATE' });
+          if (!mounted) return;
+          setVpnState(next);
+          applyThemeAttribute(next.settings.theme, next.settings.accentColor);
+          if (next.hydrated) {
+            if (next.session || next.guestMode) {
+              await loadServers(false);
+            }
+            break;
+          }
+        }
       }
     }
 
@@ -271,6 +290,13 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
   }
 
   async function handleSignOut() {
+    // Accidental taps on the compact mobile header must not wipe the saved session.
+    if (!confirmSignOut) {
+      setConfirmSignOut(true);
+      window.setTimeout(() => setConfirmSignOut(false), 4000);
+      return;
+    }
+    setConfirmSignOut(false);
     const next = await sendRuntimeMessage<VpnPublicState>({ type: 'SIGN_OUT' });
     setVpnState(next);
     setServers([]);
@@ -504,15 +530,31 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               </button>
               <button
                 type="button"
-                aria-label={isGuest ? 'Exit Guest Shield' : isRelayShell ? 'Disconnect Relay' : 'Sign out'}
+                aria-label={
+                  confirmSignOut
+                    ? 'Confirm sign out of Proton'
+                    : isGuest
+                      ? 'Exit Guest Shield'
+                      : isRelayShell
+                        ? 'Disconnect Relay'
+                        : 'Sign out'
+                }
                 onClick={isGuest ? handleExitGuestMode : isRelayShell ? handleDisconnect : handleSignOut}
-                className="m3e-interactive flex h-9 w-9 items-center justify-center rounded-full"
+                className={
+                  confirmSignOut
+                    ? 'm3e-interactive flex h-9 items-center justify-center rounded-full px-2.5 text-[11px] font-semibold'
+                    : 'm3e-interactive flex h-9 w-9 items-center justify-center rounded-full'
+                }
                 style={{
-                  backgroundColor: 'var(--md-sys-color-surface-container-high)',
-                  color: 'var(--md-sys-color-on-surface-variant)',
+                  backgroundColor: confirmSignOut
+                    ? 'var(--md-sys-color-error-container)'
+                    : 'var(--md-sys-color-surface-container-high)',
+                  color: confirmSignOut
+                    ? 'var(--md-sys-color-on-error-container)'
+                    : 'var(--md-sys-color-on-surface-variant)',
                 }}
               >
-                <LogOut size={17} />
+                {confirmSignOut ? <span>Sign out?</span> : <LogOut size={17} />}
               </button>
             </>
           )}
@@ -520,7 +562,15 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       </header>
 
       {/* Signed-Out Expressive Welcome View */}
-      {!vpnState.session && !isGuest && !isRelayShell ? (
+      {!vpnState.hydrated ? (
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-10 text-center">
+          <ScallopShield status="connecting" size={72} />
+          <p className="text-sm font-semibold">Restoring your Proton session...</p>
+          <p className="text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+            Checking the saved sign-in so you do not have to log in again.
+          </p>
+        </main>
+      ) : !vpnState.session && !isGuest && !isRelayShell ? (
         <main className="flex flex-1 flex-col justify-between gap-4 px-4 pb-5 pt-2">
           <section
             className="flex flex-col items-center gap-4 rounded-[28px] p-5 text-center"
@@ -580,6 +630,28 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               </div>
             </div>
           </section>
+
+          {vpnState.sessionExpired && (
+            <div
+              role="alert"
+              data-testid="session-expired-banner"
+              className="flex items-start gap-2 rounded-2xl p-3 text-xs"
+              style={{
+                backgroundColor: 'var(--md-sys-color-warning-container)',
+                color: 'var(--md-sys-color-on-warning-container)',
+              }}
+            >
+              <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold">Session expired</p>
+                <p className="mt-0.5 opacity-90">
+                  Proton invalidated the saved sign-in, so VPN servers need one fresh sign-in.
+                  Tap <span className="font-semibold">Sign in with Proton</span> below. Guest
+                  Shield and built-in relays keep working without an account.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Relay failure feedback (e.g. Tor/Orbot not running yet) */}
           {vpnState.lastError && (
