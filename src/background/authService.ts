@@ -11,6 +11,19 @@ import { apiFetch, type ApiFetchOptions, ProtonApiError } from './apiClient';
 export const LEGACY_SESSION_STORAGE_KEY = 'proton_session';
 export const SESSION_PERSISTENT_KEY = 'proton_session_persistent_v2';
 export const SESSION_ACCESS_KEY = 'proton_session_access_v2';
+/** Remembers that Proton explicitly invalidated the refresh token, so the UI can say why. */
+export const SESSION_EXPIRED_KEY = 'proton_session_expired_v1';
+
+/** Proton's `AUTH_REFRESH_TOKEN_INVALID` error code. */
+export const AUTH_REFRESH_TOKEN_INVALID = 10013;
+// Cold-boot networks (especially Firefox for Android) need a little patience.
+const REFRESH_RETRY_DELAYS_MS = [800, 2500];
+const REFRESH_TIMEOUT_MS = 7_000;
+
+export interface SessionExpiredNotice {
+  at: number;
+  username?: string;
+}
 
 const FORK_STATE_PREFIX = 'fork_state:';
 const FORK_TTL_MS = 15 * 60 * 1000;
@@ -63,6 +76,37 @@ interface CoreUserResponse {
 }
 
 let inflightRefresh: Promise<ProtonSession | null> | null = null;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Only a refresh token Proton explicitly rejects may end the session.
+ * Transient gateway/rate-limit/network failures must never sign the user out.
+ */
+function isDefinitiveRefreshRejection(error: unknown): boolean {
+  if (!(error instanceof ProtonApiError)) return false;
+  if (error.code === AUTH_REFRESH_TOKEN_INVALID) return true;
+  if (/refresh token|invalid refresh|token.*expired/i.test(error.message)) return true;
+  return error.status === 403;
+}
+
+function isRetryableRefreshError(error: unknown): boolean {
+  if (!(error instanceof ProtonApiError)) return false;
+  if (error.isNetworkError || error.isTimeout) return true;
+  if (error.status === 429 || error.status === 409 || error.status === 422) return true;
+  return error.status >= 500 && error.status < 600;
+}
+
+export async function readSessionExpiredNotice(): Promise<SessionExpiredNotice | null> {
+  const stored = await readStored<SessionExpiredNotice>(SESSION_EXPIRED_KEY, 'local');
+  return stored && typeof stored.at === 'number' ? stored : null;
+}
+
+export async function clearSessionExpiredNotice(): Promise<void> {
+  await removeStored(SESSION_EXPIRED_KEY, 'local');
+}
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -238,6 +282,7 @@ export async function consumeFork(
   };
 
   await saveSession(session);
+  await clearSessionExpiredNotice();
   return session;
 }
 
@@ -252,43 +297,79 @@ export async function refreshSession(fetchImpl?: typeof fetch): Promise<ProtonSe
       return null;
     }
 
-    try {
-      const { data } = await apiFetch<RefreshResponse>('auth/refresh', {
-        method: 'POST',
-        session: current,
-        retryOnNetworkError: false,
-        fetchImpl,
-        body: {
-          ResponseType: 'token',
-          GrantType: 'refresh_token',
-          RefreshToken: current.refreshToken,
-          RedirectURI: 'https://protonvpn.com',
-        },
-      });
+    let lastError: unknown = null;
 
-      if (!data?.AccessToken || !data?.RefreshToken) {
-        return null;
+    for (let attempt = 0; attempt <= REFRESH_RETRY_DELAYS_MS.length; attempt++) {
+      if (attempt > 0) {
+        await sleep(REFRESH_RETRY_DELAYS_MS[attempt - 1]);
       }
 
-      const updated: ProtonSession = {
-        ...current,
-        uid: data.UID || current.uid,
-        accessToken: data.AccessToken,
-        refreshToken: data.RefreshToken,
-        savedAt: Date.now(),
-      };
-      await saveSession(updated);
-      return updated;
-    } catch (error) {
-      if (
-        error instanceof ProtonApiError &&
-        (error.status === 400 || error.status === 401 || error.status === 403)
-      ) {
-        await clearSession();
-        return null;
+      try {
+        const { data } = await apiFetch<RefreshResponse>('auth/refresh', {
+          method: 'POST',
+          session: current,
+          // Retries are handled below so we control the total startup budget.
+          retryOnNetworkError: false,
+          timeoutMs: REFRESH_TIMEOUT_MS,
+          fetchImpl,
+          body: {
+            // Matches Proton's own browser extension: UID travels in body and header.
+            UID: current.uid,
+            ResponseType: 'token',
+            GrantType: 'refresh_token',
+            RefreshToken: current.refreshToken,
+            RedirectURI: 'https://protonvpn.com',
+          },
+        });
+
+        if (!data?.AccessToken || !data?.RefreshToken) {
+          lastError = new ProtonApiError('Proton returned an incomplete session refresh.', {
+            status: 0,
+            isNetworkError: true,
+          });
+          continue;
+        }
+
+        // A concurrent sign-out must win over a late refresh result.
+        const stillStored = await readSession();
+        if (!stillStored?.uid || stillStored.uid !== current.uid) {
+          return null;
+        }
+
+        const updated: ProtonSession = {
+          ...current,
+          uid: data.UID || current.uid,
+          accessToken: data.AccessToken,
+          refreshToken: data.RefreshToken,
+          savedAt: Date.now(),
+        };
+        await saveSession(updated);
+        await clearSessionExpiredNotice();
+        return updated;
+      } catch (error) {
+        lastError = error;
+
+        if (isDefinitiveRefreshRejection(error)) {
+          // Proton itself invalidated the token: this is the only path that signs out.
+          await clearSession();
+          await writeStored<SessionExpiredNotice>(
+            SESSION_EXPIRED_KEY,
+            { at: Date.now(), username: current.username },
+            'local',
+          );
+          return null;
+        }
+
+        if (!isRetryableRefreshError(error) || attempt === REFRESH_RETRY_DELAYS_MS.length) {
+          throw error;
+        }
       }
-      throw error;
     }
+
+    throw lastError ?? new ProtonApiError('Could not refresh the Proton session.', {
+      status: 0,
+      isNetworkError: true,
+    });
   })().finally(() => {
     inflightRefresh = null;
   });

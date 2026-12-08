@@ -24,7 +24,7 @@ A Firefox-native Manifest V3 Proton VPN browser extension for **Desktop Firefox 
 ```bash
 npm install
 npm run verify        # tsc --noEmit + 36 Vitest tests + Vite/esbuild build + web-ext lint
-npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.1.xpi
+npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.2.xpi
 ```
 
 To regenerate the pinned NetShield static rulesets (committed so `npm run build` needs no network):
@@ -43,9 +43,9 @@ Serves the interactive Material 3 Expressive workbench on `http://0.0.0.0:5173`.
 
 ## Install in Firefox
 
-Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.1.xpi`**
+Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.2.xpi`**
 
-- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.1.xpi` from file).
+- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.2.xpi` from file).
 - **Desktop Firefox (Temporary Load)**: Open `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on...** -> select `dist-firefox/manifest.json`.
 - **Release Firefox / Release Firefox for Android (AMO Unlisted Signing)**:
 
@@ -65,6 +65,7 @@ npx web-ext sign \
 | `Connection issue: No available Proton VPN server matched your plan and filter settings` or an empty server list for a Free (`$0`) account | Proton's `/vpn/v2/logicals` response omits `Status` and may omit `Servers`/`domain` details per server; the extension previously treated "missing" as "offline", hiding every Free location | Fixed in v1.0.1: availability now mirrors Proton's own client (missing `Status` is not offline, `ServicesDown` bitmask respected, logical domain used when per-server hosts are absent), and an empty/truncated payload can no longer overwrite a good cache. |
 | `Free (0)` chip, or "No servers loaded yet" | Signed out, or the logicals request failed | Sign in with a free Proton account (`$0`), then use **Refresh servers**. The empty state now distinguishes "not loaded" from "filtered to nothing" and offers one-tap recovery. |
 | Built-in relay card keeps showing `Testing...` | The 5 s tunnel probe is still running | Wait for the result, then tap **Connect** again after starting the local service. |
+| Signed out every time Firefox is quit and reopened | The 20-minute access token lives only in `storage.session` (by design, so it is never written to disk), so a restart has to re-mint it from the saved refresh token. A transient offline boot or a 400/401 used to be treated as "signed out" | Fixed in v1.0.2: the refresh now sends Proton's exact contract (UID + refresh token), retries cold-boot failures (800 ms / 2.5 s), signs out **only** when Proton returns `Code 10013 Invalid refresh token`, keeps the saved session on any other failure, retries automatically every 15 s, and shows a "Restoring your Proton session..." screen instead of the sign-in screen while that happens. |
 
 ## Architecture & Legal Docs
 
@@ -78,4 +79,4 @@ npx web-ext sign \
 | `src/shared/` | Pure domain modules (`splitTunnel`, `serverScore`, `dns`, `profiles`, `theme`, `cooldown`, `storage`, `types`) |
 | `src/background/` | Event Page (`apiClient`, `authService`, `tokenService`, `serverService`, `netshieldService`, `privacyGuard`, `proxyEngine`, `stateMachine`) |
 | `src/ui/` | Material 3 Expressive React 19 + Tailwind CSS v4 surfaces (`popup`, `options`, `blocked`, `preview`) |
-| `tests/` | 13 Vitest suites (49 tests) covering proxy routing, live relay verification, Proton v2 logicals parsing, auth, token hardening, NetShield, DNS, profiles, cooldown, and theme contrast |
+| `tests/` | 14 Vitest suites (55 tests) covering proxy routing, live relay verification, Proton v2 logicals parsing, auth, token hardening, NetShield, DNS, profiles, cooldown, and theme contrast |
