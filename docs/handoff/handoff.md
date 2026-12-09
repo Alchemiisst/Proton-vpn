@@ -21,6 +21,29 @@ Complete end-to-end build of the Firefox-native MV3 Proton VPN extension (`proto
 - **UI**: "Restoring your Proton session..." instead of the sign-in screen while boot hydration runs (with a bounded 6 s poll so a missed broadcast cannot strand it), an explicit "Session expired" banner when Proton really did reject the token, actions await hydration so Connect right after boot no longer answers "sign in first", and the mobile header sign-out needs a second confirming tap.
 - **Tests**: `tests/sessionPersistence.test.ts` (5 cases: restart re-mint, offline boot keeps session, 429 retry then success, definitive 10013 expiry notice, action-before-hydration). Suite total: 55 tests / 14 files.
 
+## 2b. Aloha Player 1.0.0 (separate add-on in `aloha-player/`)
+
+A second, independent Firefox MV3 add-on was added next to the VPN: an Aloha-Browser-style
+landscape media player with one-tap video/image downloads. It does not touch `src/`, the VPN
+manifest or the VPN build.
+
+- **Rotation player**: `screen.orientation` → `matchMedia` → `visualViewport` watcher (debounced
+  180 ms) opens a shadow-DOM overlay when the phone turns landscape and the page has a video;
+  desktop is excluded unless the user turns off "Only on Firefox for Android".
+- **Element adoption**: the page's own `<video>` is moved into the overlay and restored bit-for-bit
+  (inline style, `controls`, volume, rate, loop) on close, so `blob:`/MSE streams keep playing.
+- **Gestures**: drag to scrub, double-tap ±10 s (configurable), vertical drag = brightness veil
+  (left) / volume (right), lock mode, speed, framing, PiP.
+- **Downloads**: `browser.downloads` with `uniquify`, `{site} {name} {date} {index} {kind}`
+  templates, sanitised subfolders, `downloads.onChanged` progress in the popup; HLS is opened and
+  `blob:`/`data:` sources are honestly marked "stream only".
+- **Verification**: `tsc` clean · **102 Vitest tests / 6 files** (media, detector, geometry,
+  settings, orientation, player adoption) · esbuild bundle · `web-ext lint` **0 errors / 0 notices**
+  (4 known `UNSAFE_VAR_ASSIGNMENT` warnings from React's own runtime) ·
+  `releases/aloha-player-firefox-1.0.0.xpi` **214 KB**.
+- **Preview**: `cd aloha-player && npm run dev` → live workbench on **port 5273** (the VPN preview
+  keeps 5173).
+
 ## 3. Running Services & Verification Commands
 - **Live Preview Server**: Running via `start_process` (`npm run dev`, `0.0.0.0:5173`, `allowedHosts: true` for `.e2b.app`).
 - **Full Verification**: `npm run verify && npm run pack:firefox`

@@ -9,3 +9,9 @@
 | S4 | Firefox MV3 Event Page (`proxy.onRequest` + 15s hydration barrier + fail-closed `127.0.0.1:9` Kill Switch + capped `onAuthRequired` + WebRTC/prefetch privacy guard + state machine) | Done | `tests/proxyEngine.test.ts` (5/5), `tests/stateMachine.test.ts` (1/1) |
 | S5 | Material 3 Expressive UI/UX (Popup, Options, Blocked interstitial, Interactive Preview Workbench with live `proxy.onRequest` inspector, Dark/Light themes) | Done | Vite dev server live on `0.0.0.0:5173`, HTTP 200 on all 6 routes, `/Critic` fixes applied |
 | S6 | Full verification, `web-ext lint` (0 errors, 0 notices), packaged `.xpi` (`147 KB`), refreshed README, handoff & Codex Index | Done | `npm run verify && npm run pack:firefox` green; `web-ext-artifacts/proton-vpn-firefox-1.0.2.xpi` |
+| A1 | Aloha Player — separate MV3 add-on scaffold (workspace `aloha-player`, own manifest/`gecko.id`, port 5273, esbuild three-format build) | Done | `aloha-player/package.json`, `aloha-player/scripts/build-extension.mjs`, `aloha-player/public/manifest.json` |
+| A2 | Media detector (`video`/`source`/poster, og, JSON-LD, links, srcset/picture/background images, dedupe, size filters, caps) + orientation decision table | Done | `tests/detectMedia.test.ts` (16), `tests/geometry.test.ts` (auto-enter matrix) |
+| A3 | Shadow-DOM landscape player (element adoption + restore, gestures, lock, sheets, gallery, toasts, keyboard) | Done | `tests/player.test.ts` (8), `tests/geometry.test.ts`, `tests/orientation.test.ts` |
+| A4 | Background downloads queue, filename templating/sanitising, context menus, command toggle; popup + options UI | Done | `tests/media.test.ts` (20), `tests/settings.test.ts` (17) |
+| A5 | Verification + packaging: 102 tests / 6 files, `web-ext lint` 0 errors / 0 notices, `releases/aloha-player-firefox-1.0.0.xpi` (214 KB) | Done | `npm run verify && npm run pack:firefox` in `aloha-player/` |
+

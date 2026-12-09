@@ -41,6 +41,18 @@ npm run dev
 
 Serves the interactive Material 3 Expressive workbench on `http://0.0.0.0:5173`.
 
+## Second extension: Aloha Player (`aloha-player/`)
+
+This repository also ships a **separate Firefox add-on** — an Aloha-Browser-style landscape media
+player and one-tap video/image downloader. It is completely independent of the VPN add-on (own
+manifest, own `gecko.id`, own build output) and lives in [`aloha-player/`](aloha-player/README.md).
+
+- Rotate to landscape → the page's video is lifted into a full-screen player (gesture scrubbing,
+  ±10 s double-tap, volume/brightness drags, lock, speed, PiP, framing).
+- One-tap saving of the video, its poster and every page image through `browser.downloads`, with
+  templated, sanitised filenames.
+- `aloha-player/releases/aloha-player-firefox-1.0.0.xpi` · live workbench: `cd aloha-player && npm run dev` (port **5273**).
+
 ## Install in Firefox
 
 Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.2.xpi`**

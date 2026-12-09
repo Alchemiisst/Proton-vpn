@@ -8,6 +8,9 @@
     "type": "git",
     "url": "https://github.com/Alchemiisst/Proton-vpn.git"
   },
+  "workspaces": [
+    "aloha-player"
+  ],
   "type": "module",
   "description": "Personal Material 3 Expressive Firefox-native MV3 port of Proton VPN browser extension.",
   "scripts": {
