@@ -51,7 +51,7 @@ manifest, own `gecko.id`, own build output) and lives in [`aloha-player/`](aloha
   ±10 s double-tap, volume/brightness drags, lock, speed, PiP, framing).
 - One-tap saving of the video, its poster and every page image through `browser.downloads`, with
   templated, sanitised filenames.
-- `aloha-player/releases/aloha-player-firefox-1.1.0.xpi` · live workbench: `cd aloha-player && npm run dev` (port **5273**).
+- `aloha-player/releases/aloha-player-firefox-1.1.1.xpi` · live workbench: `cd aloha-player && npm run dev` (port **5273**).
 
 ## Install in Firefox
 

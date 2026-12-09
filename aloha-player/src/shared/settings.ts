@@ -69,7 +69,7 @@ export const DEFAULT_SETTINGS: AlohaSettings = {
   brightnessGesture: true,
   volumeGesture: true,
   showGestureHints: true,
-  chromeTimeoutSeconds: 6,
+  chromeTimeoutSeconds: 10,
   playbackMode: 'float',
   resumePosition: true,
   swipeToClose: true,
@@ -164,7 +164,7 @@ export function mergeSettings(raw: unknown): AlohaSettings {
     volumeGesture: clampBoolean(input.volumeGesture, DEFAULT_SETTINGS.volumeGesture),
     showGestureHints: clampBoolean(input.showGestureHints, DEFAULT_SETTINGS.showGestureHints),
     chromeTimeoutSeconds: Math.round(
-      clampNumber(input.chromeTimeoutSeconds, 3, 20, DEFAULT_SETTINGS.chromeTimeoutSeconds),
+      clampNumber(input.chromeTimeoutSeconds, 3, 30, DEFAULT_SETTINGS.chromeTimeoutSeconds),
     ),
     playbackMode: PLAYBACK_MODES.includes(input.playbackMode as PlaybackMode)
       ? (input.playbackMode as PlaybackMode)

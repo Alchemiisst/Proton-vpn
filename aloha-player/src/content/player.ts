@@ -54,7 +54,6 @@ interface UiRefs {
   scrub: HTMLDivElement;
   waveTrack: SVGPathElement;
   waveFill: SVGPathElement;
-  waveClip: SVGRectElement;
   waveThumb: HTMLElement;
   timeNow: HTMLSpanElement;
   timeTotal: HTMLSpanElement;
@@ -78,7 +77,7 @@ interface UiRefs {
 type GestureMode = 'none' | 'seek' | 'volume' | 'brightness' | 'dismiss' | 'pending';
 type AttachMode = 'float' | 'adopt' | 'mirror' | 'image' | null;
 
-const DEFAULT_CHROME_TIMEOUT_MS = 6000;
+const DEFAULT_CHROME_TIMEOUT_MS = 10_000;
 const DOUBLE_TAP_MS = 320;
 const LONG_PRESS_MS = 520;
 const DISMISS_THRESHOLD_PX = 140;
@@ -109,7 +108,10 @@ export class AlohaPlayer {
   private host: HTMLElement;
   private shadow: ShadowRoot;
   private ui!: UiRefs;
-  private backdrop: HTMLElement | null = null;
+  private theater: Array<{ el: HTMLElement; visibility: string; priority: string }> = [];
+  private theaterHtmlStyle: string | null = null;
+  private theaterOn = false;
+  private theaterScroll = { x: 0, y: 0 };
 
   private settings: AlohaSettings;
   private media: MediaRef[] = [];
@@ -147,6 +149,7 @@ export class AlohaPlayer {
   private fallbackDepth = 0;
 
   private chromeTimer: number | null = null;
+  private chromeArmed = false;
   private toastTimer: number | null = null;
   private singleTapTimer: number | null = null;
   private longPressTimer: number | null = null;
@@ -254,11 +257,8 @@ export class AlohaPlayer {
       <footer class="ap-bottom">
         <div class="ap-wavewrap" data-ref="scrub" data-action="scrub" role="slider" aria-label="Seek" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <svg class="ap-wave" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
-            <path class="ap-wave-track" d="${wavePath(1)}"/>
-            <path class="ap-wave-fill" d="${wavePath(1.4)}" clip-path="url(#ap-wave-clip)"/>
-            <defs>
-              <clipPath id="ap-wave-clip"><rect x="0" y="0" width="0" height="14"/></clipPath>
-            </defs>
+            <path class="ap-wave-track" d="${wavePath(1)}" pathLength="100" vector-effect="non-scaling-stroke"/>
+            <path class="ap-wave-fill" d="${wavePath(1.4)}" pathLength="100" vector-effect="non-scaling-stroke"/>
           </svg>
           <span class="ap-wave-thumb"></span>
         </div>
@@ -270,10 +270,10 @@ export class AlohaPlayer {
         <div class="ap-controls">
           <button class="ap-btn ap-play" data-action="play" aria-label="Play or pause">${iconSvg('play')}</button>
           <button class="ap-btn" data-action="mute" aria-label="Mute">${iconSvg('volume')}</button>
-          <button class="ap-chip" data-action="rate" title="Playback speed">1×</button>
-          <button class="ap-chip" data-action="fit" title="Framing">Fit</button>
+          <button class="ap-chip ap-rate" data-action="rate" title="Playback speed">1×</button>
+          <button class="ap-chip ap-fit" data-action="fit" title="Framing">Fit</button>
           <span class="ap-spacer"></span>
-          <button class="ap-btn" data-action="pip" title="Picture-in-picture" aria-label="Picture-in-picture">${iconSvg('pip')}</button>
+          <button class="ap-btn ap-pip" data-action="pip" title="Picture-in-picture" aria-label="Picture-in-picture">${iconSvg('pip')}</button>
           <button class="ap-btn" data-action="fullscreen" title="Fullscreen" aria-label="Fullscreen">${iconSvg('fullscreen')}</button>
           <button class="ap-btn" data-action="lock" title="Lock controls" aria-label="Lock controls">${iconSvg('unlock')}</button>
         </div>
@@ -330,7 +330,6 @@ export class AlohaPlayer {
       scrub: q<HTMLDivElement>('scrub'),
       waveTrack: root.querySelector('.ap-wave-track') as SVGPathElement,
       waveFill: root.querySelector('.ap-wave-fill') as SVGPathElement,
-      waveClip: root.querySelector('#ap-wave-clip rect') as SVGRectElement,
       waveThumb: root.querySelector('.ap-wave-thumb') as HTMLElement,
       timeNow: q<HTMLSpanElement>('timeNow'),
       timeTotal: q<HTMLSpanElement>('timeTotal'),
@@ -354,6 +353,23 @@ export class AlohaPlayer {
     this.ui.scrub.addEventListener('pointerdown', (event) => this.onScrubPointer(event));
     root.addEventListener('click', (event) => this.onClick(event));
     root.addEventListener('pointerdown', (event) => this.onPointerDown(event), { passive: true });
+    // Touching the bars (or a sheet) must never race the auto-hide timer.
+    root.addEventListener(
+      'pointerdown',
+      (event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('.ap-top, .ap-bottom, .ap-sheet, .ap-toast, .ap-hud, .ap-locked-hint')) {
+          this.sustainChrome();
+        }
+      },
+      { passive: true },
+    );
+    root.addEventListener('pointermove', (event) => {
+      if (this.ui.scrim.dataset.visible === 'true') return;
+      const y = event.clientY;
+      const height = window.innerHeight || 1;
+      if (y < 96 || y > height - 120) this.sustainChrome();
+    }, { passive: true });
     root.addEventListener('pointermove', (event) => this.onPointerMove(event), { passive: true });
     root.addEventListener('pointerup', (event) => this.onPointerUp(event), { passive: true });
     root.addEventListener('pointercancel', () => this.cancelGesture(), { passive: true });
@@ -400,6 +416,9 @@ export class AlohaPlayer {
     window.addEventListener('resize', this.resizeHandler);
     window.addEventListener('orientationchange', this.resizeHandler);
     this.attachCurrent();
+    // A fresh open always shows the full chrome and keeps it until the user
+    // taps the picture; only a deliberate toggle arms the hide timer.
+    this.chromeArmed = false;
     this.showChrome();
     if (this.settings.showGestureHints) {
       this.showToast('Tap for controls · double-tap a side to skip · drag up/down for sound and brightness');
@@ -416,7 +435,7 @@ export class AlohaPlayer {
     this.ui.scrim.dataset.visible = 'false';
     this.host.style.pointerEvents = 'none';
     this.detachVideo();
-    this.removeBackdrop();
+    this.exitTheater();
     document.removeEventListener('keydown', this.keyHandler, true);
     window.removeEventListener('resize', this.resizeHandler);
     window.removeEventListener('orientationchange', this.resizeHandler);
@@ -471,46 +490,121 @@ export class AlohaPlayer {
     this.syncLayout();
   }
 
-  // ---------------------------------------------------------------- backdrop
+  // ---------------------------------------------------------------- theater
+  //
+  // Why this exists: v1.1.0 painted a full-screen blurred "backdrop" div at
+  // z-index 2147483644 on <html>, with the page's <video> pinned at 2147483645.
+  // But the video still lived inside the site's own stacking contexts, so any
+  // ancestor with `isolation`, `opacity < 1`, `clip-path` or a z-index trapped
+  // it *below* the backdrop: the chrome drew perfectly and the picture stayed
+  // invisible.
+  //
+  // Instead of fighting z-index, the page is hidden. Every sibling along the
+  // video's ancestor chain gets `visibility: hidden` and the document turns the
+  // player's ink colour. Nothing can paint over the video, no stacking context
+  // can out-rank it, and every touched element is restored exactly on close.
 
-  private ensureBackdrop(poster?: string): void {
-    if (!this.backdrop) {
-      const backdrop = document.createElement('div');
-      backdrop.id = 'aloha-backdrop';
-      backdrop.style.cssText =
-        'position:fixed;inset:0;z-index:2147483644;background:#0d0812;pointer-events:none;' +
-        'opacity:0;transition:opacity 200ms ease;';
-      const blur = document.createElement('div');
-      blur.style.cssText =
-        'position:absolute;inset:-10%;background-size:cover;background-position:center;' +
-        'filter:blur(42px) saturate(1.25);opacity:.38;transform:scale(1.08);';
-      backdrop.appendChild(blur);
-      document.documentElement.appendChild(backdrop);
-      this.backdrop = backdrop;
-      requestAnimationFrame(() => {
-        if (this.backdrop) this.backdrop.style.opacity = '1';
+  private enterTheater(el: HTMLElement): void {
+    // Switching media can change which branch of the DOM must stay visible.
+    if (this.theaterOn) this.exitTheater();
+    const root = document.documentElement;
+    this.theaterOn = true;
+    this.theaterScroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+    this.theaterHtmlStyle = root.getAttribute('style');
+    root.style.setProperty('background-color', '#0d0812', 'important');
+    root.style.setProperty('background-image', 'none', 'important');
+    root.style.setProperty('overflow', 'hidden', 'important');
+
+    const hide = (node: HTMLElement): void => {
+      if (node.id === 'aloha-player-host') return;
+      if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+      this.theater.push({
+        el: node,
+        visibility: node.style.getPropertyValue('visibility'),
+        priority: node.style.getPropertyPriority('visibility'),
       });
+      node.style.setProperty('visibility', 'hidden', 'important');
+    };
+
+    // Media that lives in our own shadow root (mirrored streams, images) needs
+    // no chain walk: the entire page can go dark.
+    if (el.getRootNode() !== document) {
+      for (const child of Array.from(document.body.children) as HTMLElement[]) hide(child);
+      return;
     }
-    const blur = this.backdrop.firstElementChild as HTMLElement | null;
-    if (blur) {
-      blur.style.backgroundImage = poster ? `url("${poster.replace(/"/g, '\\"')}")` : '';
-      blur.style.background =
-        poster ? `url("${poster.replace(/"/g, '\\"')}") center/cover` : 'none';
+
+    let child: HTMLElement | null = el;
+    while (child && child !== root && child.parentElement) {
+      const holder: HTMLElement = child.parentElement;
+      for (const sibling of Array.from(holder.children) as HTMLElement[]) {
+        if (sibling === child) continue;
+        hide(sibling);
+      }
+      if (holder === root) break;
+      child = holder;
     }
   }
 
-  private removeBackdrop(): void {
-    this.backdrop?.remove();
-    this.backdrop = null;
+  private exitTheater(): void {
+    if (!this.theaterOn) return;
+    this.theaterOn = false;
+    for (const entry of this.theater) {
+      if (entry.visibility) {
+        entry.el.style.setProperty('visibility', entry.visibility, entry.priority);
+      } else {
+        entry.el.style.removeProperty('visibility');
+        if (entry.el.getAttribute('style') === '') entry.el.removeAttribute('style');
+      }
+    }
+    this.theater = [];
+    const root = document.documentElement;
+    if (this.theaterHtmlStyle === null) root.removeAttribute('style');
+    else root.setAttribute('style', this.theaterHtmlStyle);
+    this.theaterHtmlStyle = null;
+    try {
+      window.scrollTo(this.theaterScroll.x, this.theaterScroll.y);
+    } catch {
+      /* scroll restoration is a nicety, never a failure */
+    }
   }
 
   // ---------------------------------------------------------------- media
 
+  /**
+   * Finds the element that is *actually* showing the picture.
+   *
+   * Pages often keep several <video> tags around (previews, ads, an old source).
+   * Floating the wrong one is another way to end up with a working UI over an
+   * empty stage, so the marked element only wins when it is visible or holds
+   * media; otherwise the largest playing video is used.
+   */
   private pickVideoElement(ref: MediaRef | null): HTMLVideoElement | null {
-    if (!ref) return null;
-    const selector = `video[data-aloha-media="${escapeAttributeValue(ref.id)}"]`;
-    const element = document.querySelector(selector);
-    return element instanceof HTMLVideoElement ? element : null;
+    const all = Array.from(document.querySelectorAll('video')) as HTMLVideoElement[];
+    const area = (v: HTMLVideoElement) => (v.offsetWidth || 0) * (v.offsetHeight || 0);
+    const playing = all
+      .filter((v) => !v.paused && !v.ended && v.readyState > 0)
+      .sort((a, b) => area(b) - area(a))[0];
+
+    if (!ref) return playing ?? all.sort((a, b) => area(b) - area(a))[0] ?? null;
+
+    const marked = document.querySelector(
+      `video[data-aloha-media="${escapeAttributeValue(ref.id)}"]`,
+    );
+    if (marked instanceof HTMLVideoElement) {
+      const visible = marked.offsetWidth > 0 && marked.offsetHeight > 0;
+      if (visible || marked.readyState >= 1) return marked;
+      if (playing) return playing;
+      return marked;
+    }
+
+    // Nothing is marked: only reuse a page element that really carries this
+    // source (blob:/MSE elements have no src to compare, so they are trusted).
+    const fallback = playing ?? all.sort((a, b) => area(b) - area(a))[0] ?? null;
+    if (!fallback) return null;
+    const sources = [fallback.currentSrc, fallback.src].filter(Boolean);
+    if (sources.includes(ref.src)) return fallback;
+    if (sources.some((value) => value.startsWith('blob:'))) return fallback;
+    return null;
   }
 
   private attachCurrent(): void {
@@ -522,7 +616,6 @@ export class AlohaPlayer {
       return;
     }
     if (ref.kind === 'image') {
-      this.ensureBackdrop(ref.src);
       this.showImage(ref);
       return;
     }
@@ -555,22 +648,49 @@ export class AlohaPlayer {
     const ancestors: Array<{ el: HTMLElement; style: string | null }> = [];
     let node: HTMLElement | null = el.parentElement;
     while (node && node !== document.documentElement) {
-      const computed = getComputedStyle(node) as CSSStyleDeclaration & { backdropFilter?: string };
-      const problematic =
+      const computed = getComputedStyle(node) as CSSStyleDeclaration & {
+        backdropFilter?: string;
+        webkitBackdropFilter?: string;
+      };
+      // Two families of trouble:
+      //  * containing blocks — transform/filter/perspective/contain/will-change
+      //    make `position: fixed` resolve against the ancestor instead of the
+      //    viewport, so the "fullscreen" video lands inside a 400px box.
+      //  * stacking contexts — isolation/opacity/clip-path/mask/z-index trap
+      //    the video underneath the site's other layers.
+      const trapsFixed =
         (computed.transform && computed.transform !== 'none') ||
         (computed.filter && computed.filter !== 'none') ||
         (computed.perspective && computed.perspective !== 'none') ||
         (computed.contain && computed.contain !== 'none' && computed.contain !== 'normal') ||
         (computed.willChange && computed.willChange !== 'auto') ||
-        (computed.backdropFilter && computed.backdropFilter !== 'none');
-      if (problematic) {
+        (computed.backdropFilter && computed.backdropFilter !== 'none') ||
+        (computed.webkitBackdropFilter && computed.webkitBackdropFilter !== 'none');
+      const stacks =
+        computed.isolation === 'isolate' ||
+        (computed.mixBlendMode && computed.mixBlendMode !== 'normal') ||
+        (computed.clipPath && computed.clipPath !== 'none') ||
+        (computed.mask && computed.mask !== 'none') ||
+        (Number.parseFloat(computed.opacity || '1') < 1) ||
+        (computed.position !== 'static' && computed.zIndex !== 'auto');
+      if (trapsFixed || stacks) {
         ancestors.push({ el: node, style: node.getAttribute('style') });
+      }
+      if (trapsFixed) {
         node.style.setProperty('transform', 'none', 'important');
         node.style.setProperty('filter', 'none', 'important');
         node.style.setProperty('perspective', 'none', 'important');
         node.style.setProperty('contain', 'none', 'important');
         node.style.setProperty('will-change', 'auto', 'important');
         node.style.setProperty('backdrop-filter', 'none', 'important');
+      }
+      if (stacks) {
+        node.style.setProperty('isolation', 'auto', 'important');
+        node.style.setProperty('mix-blend-mode', 'normal', 'important');
+        node.style.setProperty('clip-path', 'none', 'important');
+        node.style.setProperty('mask', 'none', 'important');
+        node.style.setProperty('opacity', '1', 'important');
+        node.style.setProperty('z-index', 'auto', 'important');
       }
       node = node.parentElement;
     }
@@ -621,7 +741,7 @@ export class AlohaPlayer {
       el.style.setProperty(property, value, 'important');
     }
 
-    this.ensureBackdrop(ref.poster);
+    this.enterTheater(el);
     this.bindVideo(el);
     this.syncLayout();
     this.resumeIfPossible(el, ref);
@@ -660,7 +780,7 @@ export class AlohaPlayer {
     el.setAttribute('playsinline', '');
 
     this.mode = 'adopt';
-    this.ensureBackdrop(ref.poster);
+    this.enterTheater(el);
     this.ui.stage.insertBefore(el, this.ui.center);
     this.video = el;
     this.bindVideo(el);
@@ -682,7 +802,7 @@ export class AlohaPlayer {
     video.style.objectFit = 'contain';
 
     this.mode = 'mirror';
-    this.ensureBackdrop(ref.poster);
+    this.enterTheater(video);
     this.ui.stage.insertBefore(video, this.ui.center);
     this.video = video;
     this.bindVideo(video);
@@ -793,6 +913,7 @@ export class AlohaPlayer {
   }
 
   private resetChromeState(): void {
+    this.chromeArmed = false;
     this.ui.playBtn.disabled = false;
     this.ui.pipBtn.disabled = false;
     this.ui.center.dataset.visible = 'false';
@@ -939,7 +1060,8 @@ export class AlohaPlayer {
     const amplitude = 1.1 + 3.2 * Math.pow(Math.abs(ratio - 0.5) * 2, 2);
     this.ui.waveFill.setAttribute('d', wavePath(amplitude));
     this.ui.waveTrack.setAttribute('d', wavePath(1));
-    this.ui.waveClip.setAttribute('width', String(ratio * 100));
+    // pathLength="100" + dasharray makes progress exact at any width.
+    this.ui.waveFill.style.strokeDashoffset = String(100 - ratio * 100);
     this.ui.waveThumb.style.left = `${(ratio * 100).toFixed(2)}%`;
   }
 
@@ -974,23 +1096,47 @@ export class AlohaPlayer {
 
   private chromeTimeoutMs(): number {
     const seconds = this.settings.chromeTimeoutSeconds;
-    return Number.isFinite(seconds) ? Math.round(seconds * 1000) : DEFAULT_CHROME_TIMEOUT_MS;
+    return Number.isFinite(seconds)
+      ? Math.round(seconds * 1000)
+      : DEFAULT_CHROME_TIMEOUT_MS;
   }
 
+  /**
+   * Controls stay up until the user has asked for them once.
+   *
+   * v1.1.0 armed the hide timer the instant the overlay opened, so on a playing
+   * video the whole bar disappeared a few seconds after launch — before a thumb
+   * could reach any button. Now the timer only starts after the user has toggled
+   * the chrome themselves, every interaction restarts it, and it is never armed
+   * while paused or while a sheet is open.
+   */
   private showChrome(keep = false): void {
     if (this.locked) return;
     this.ui.root.dataset.chrome = 'visible';
-    if (this.chromeTimer) window.clearTimeout(this.chromeTimer);
-    const playing = this.video ? !this.video.paused : false;
-    if (!keep && playing) {
-      this.chromeTimer = window.setTimeout(() => {
-        if (this.locked) return;
-        if (this.ui.gallerySheet.dataset.open === 'true' || this.ui.menuSheet.dataset.open === 'true') {
-          return;
-        }
-        this.ui.root.dataset.chrome = 'hidden';
-      }, this.chromeTimeoutMs());
+    if (this.chromeTimer !== null) {
+      window.clearTimeout(this.chromeTimer);
+      this.chromeTimer = null;
     }
+    if (keep) return;
+    if (!this.chromeArmed) return;
+    const playing = this.video ? !this.video.paused : false;
+    if (!playing) return;
+    this.chromeTimer = window.setTimeout(() => {
+      this.chromeTimer = null;
+      if (this.locked || !this.open_) return;
+      if (this.ui.gallerySheet.dataset.open === 'true' || this.ui.menuSheet.dataset.open === 'true') {
+        return;
+      }
+      if (this.ui.scrim.dataset.visible === 'true') return;
+      this.ui.root.dataset.chrome = 'hidden';
+    }, this.chromeTimeoutMs());
+  }
+
+  /** Called by every interaction with the bars, sheets and buttons. */
+  private sustainChrome(): void {
+    if (this.locked) return;
+    this.chromeArmed = true;
+    this.showChrome();
   }
 
   private toggleChrome(): void {
@@ -998,8 +1144,16 @@ export class AlohaPlayer {
       this.pulseLockedHint();
       return;
     }
-    if (this.ui.root.dataset.chrome === 'hidden') this.showChrome();
-    else this.ui.root.dataset.chrome = 'hidden';
+    if (this.ui.root.dataset.chrome === 'hidden') {
+      this.chromeArmed = true;
+      this.showChrome();
+    } else {
+      this.ui.root.dataset.chrome = 'hidden';
+      if (this.chromeTimer !== null) {
+        window.clearTimeout(this.chromeTimer);
+        this.chromeTimer = null;
+      }
+    }
   }
 
   private pulseLockedHint(): void {

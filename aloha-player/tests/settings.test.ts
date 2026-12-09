@@ -56,7 +56,7 @@ describe('mergeSettings', () => {
   it('ships PixelStyle defaults for the new playback controls', () => {
     const merged = mergeSettings({});
     expect(merged.playbackMode).toBe('float');
-    expect(merged.chromeTimeoutSeconds).toBe(6);
+    expect(merged.chromeTimeoutSeconds).toBe(10);
     expect(merged.muted).toBe(false);
     expect(merged.resumePosition).toBe(true);
     expect(merged.swipeToClose).toBe(true);
@@ -65,7 +65,7 @@ describe('mergeSettings', () => {
 
   it('clamps the chrome timeout and rejects unknown engines', () => {
     expect(mergeSettings({ chromeTimeoutSeconds: 1 }).chromeTimeoutSeconds).toBe(3);
-    expect(mergeSettings({ chromeTimeoutSeconds: 90 }).chromeTimeoutSeconds).toBe(20);
+    expect(mergeSettings({ chromeTimeoutSeconds: 90 }).chromeTimeoutSeconds).toBe(30);
     expect(mergeSettings({ playbackMode: 'teleport' }).playbackMode).toBe('float');
   });
 

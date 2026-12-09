@@ -341,9 +341,31 @@ export const PLAYER_CSS = String.raw`
   padding: 0 3px;
 }
 
-.ap-wave { width: 100%; height: 16px; overflow: visible; display: block; }
-.ap-wave-track { fill: none; stroke: rgba(232, 224, 240, 0.26); stroke-width: 2; stroke-linecap: round; }
-.ap-wave-fill { fill: none; stroke: var(--ap-primary); stroke-width: 3.2; stroke-linecap: round; }
+.ap-wave {
+  width: 100%;
+  height: 16px;
+  display: block;
+  overflow: visible;
+  /* Keep the stroke crisp; the viewBox is stretched with preserveAspectRatio=none. */
+  shape-rendering: geometricPrecision;
+}
+.ap-wave-track {
+  fill: none;
+  stroke: rgba(232, 224, 240, 0.26);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.ap-wave-fill {
+  fill: none;
+  stroke: var(--ap-primary);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  /* pathLength=100 → progress is exact at any viewport width, no SVG clipPath
+     (fragment URLs are unreliable inside shadow roots). */
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 120ms linear;
+}
 
 .ap-wave-thumb {
   position: absolute;
@@ -770,6 +792,23 @@ export const PLAYER_CSS = String.raw`
   .ap-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
   .ap-title strong { font-size: 14px; }
   .ap-toast { bottom: 92px; }
+}
+
+/* Narrow phones: the bottom row would otherwise overflow its own bar, which is
+   what made the controls look shredded. Secondary actions live in the menu. */
+@media (max-width: 560px) {
+  .ap-bottom { padding-left: 8px; padding-right: 8px; }
+  .ap-controls { gap: 2px; }
+  .ap-btn { width: 40px; height: 40px; min-width: 40px; }
+  .ap-play { width: 46px; height: 46px; min-width: 46px; }
+  .ap-pip, .ap-fit { display: none; }
+  .ap-chip { height: 32px; padding: 0 10px; font-size: 11px; }
+  .ap-times { font-size: 11px; margin-bottom: 6px; }
+}
+
+@media (max-width: 400px) {
+  .ap-rate { display: none; }
+  .ap-title span { display: none; }
 }
 
 @media (max-width: 520px) {

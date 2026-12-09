@@ -128,13 +128,25 @@ describe('AlohaPlayer floating (default engine)', () => {
     expect(inner.getAttribute('style')).toContain('scale(0.9)');
   });
 
-  it('removes its backdrop layer when the player closes', () => {
-    buildPage();
+  it('hides the rest of the page instead of painting over the video', () => {
+    const { video } = buildPage();
+    const chrome = document.createElement('div');
+    chrome.id = 'page-chrome';
+    document.body.appendChild(chrome);
+
     const { player } = makePlayer(makeMedia(), { playbackMode: 'float' });
     player.open();
-    expect(document.getElementById('aloha-backdrop')).not.toBeNull();
-    player.close();
+    // The page behind the picture must not be able to peek or paint over it.
+    expect(chrome.style.getPropertyValue('visibility')).toBe('hidden');
+    expect(document.documentElement.style.getPropertyValue('background-color')).toBe(
+      'rgb(13, 8, 18)',
+    );
     expect(document.getElementById('aloha-backdrop')).toBeNull();
+
+    player.close();
+    expect(chrome.getAttribute('style') ?? '').not.toContain('visibility');
+    expect(document.documentElement.getAttribute('style')).toBeNull();
+    expect(video.classList.contains('ap-floating')).toBe(false);
   });
 });
 
@@ -269,5 +281,23 @@ describe('AlohaPlayer gestures', () => {
     tap();
     expect(video.currentTime).toBe(50);
     player.close();
+  });
+
+  it('keeps the controls up after opening until the viewer taps the picture', () => {
+    const { video } = buildPage();
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => false });
+    const { player } = makePlayer(makeMedia(), { playbackMode: 'float', chromeTimeoutSeconds: 3 });
+    player.open();
+    const root = document.getElementById('aloha-player-host')?.shadowRoot?.querySelector(
+      '.ap-root',
+    ) as HTMLElement;
+    expect(root.dataset.chrome).toBe('visible');
+    // Well past the configured 3 s: an un-armed bar must not vanish.
+    return new Promise<void>((resolve) =>
+      setTimeout(() => {
+        expect(root.dataset.chrome).toBe('visible');
+        resolve();
+      }, 60),
+    );
   });
 });

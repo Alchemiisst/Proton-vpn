@@ -133,6 +133,34 @@ Vite only serves the preview workbench.
 | `tests/orientation.test.ts` | `screen.orientation` → `matchMedia` → viewport fallback chain, watcher debounce |
 | `tests/player.test.ts` | float and adopt engines, exact restore, ancestor neutralising, mirror fallback, gallery rendering, double-tap seek |
 
+## v1.1.1 — "the picture was there all along"
+
+v1.1.0 floated the page's `<video>` above a full-screen blurred backdrop that sat at
+`z-index: 2147483644`. The video was pinned at `2147483645`, but it still lived inside the
+site's own stacking contexts, so any ancestor with `isolation`, `opacity < 1`, `clip-path`
+or a z-index kept it **under** that backdrop. The chrome rendered perfectly and the picture
+stayed invisible.
+
+- **The page is hidden instead of painted over.** Every sibling along the video's ancestor
+  chain gets `visibility: hidden`, the document turns the player's ink colour, scrolling is
+  frozen and the scroll position is restored on exit. No stacking context can out-rank the
+  picture, nothing peeks around the controls, and every touched element is restored
+  byte-for-byte. The page-level `#aloha-backdrop` element is gone.
+- **More stacking traps neutralised:** besides `transform/filter/perspective/contain/
+  will-change`, the float engine now also clears `isolation`, `mix-blend-mode`, `clip-path`,
+  `mask`, `opacity < 1` and stray z-indexes on the way up to `<html>`.
+- **The right element is floated:** if the marked `<video>` is invisible or empty, the
+  largest *playing* element is used instead (blob/MSE elements are trusted), so a stray ad
+  or preview tag can no longer be the thing that fills the screen.
+- **Controls wait for you.** The bar opens pinned and no longer auto-hides until *you* tap
+  the picture once. The default timeout is 10 s (3–30 s in Options) and every touch on the
+  bars, sheets or the screen edges restarts it. Sheets and paused playback never time out.
+- **Scrubber rebuilt:** the SVG `clipPath` (fragment URLs are unreliable inside shadow
+  roots) is replaced by `pathLength="100"` + `stroke-dasharray`, with
+  `vector-effect="non-scaling-stroke"` so the wave never stretches or turns ragged.
+- **Narrow-phone layout:** below 560 px the secondary chips and PiP collapse into the menu
+  instead of overflowing the control row; below 400 px the rate chip follows.
+
 ## v1.1.0 — what changed
 
 The first release adopted (moved) the page's `<video>` into the overlay. That is what broke YouTube:
