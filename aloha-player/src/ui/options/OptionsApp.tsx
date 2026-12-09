@@ -222,8 +222,8 @@ export function OptionsApp() {
             />
             <Segmented
               label="Hide the controls after"
-              hint="Longer values are easier on a moving train; the player keeps them up while paused."
-              options={[3, 6, 10, 15, 20].map((value) => ({ label: `${value}s`, value }))}
+              hint="The bar opens pinned. It only auto-hides after you tap the picture, and this timer restarts on every touch."
+              options={[5, 10, 15, 20, 30].map((value) => ({ label: `${value}s`, value }))}
               value={settings.chromeTimeoutSeconds}
               onChange={(value) => update('chromeTimeoutSeconds', value)}
             />

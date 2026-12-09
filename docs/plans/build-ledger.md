@@ -15,5 +15,6 @@
 | A4 | Background downloads queue, filename templating/sanitising, context menus, command toggle; popup + options UI | Done | `tests/media.test.ts` (20), `tests/settings.test.ts` (17) |
 | A5 | Verification + packaging: 102 tests / 6 files, `web-ext lint` 0 errors / 0 notices, `releases/aloha-player-firefox-1.0.0.xpi` (214 KB) | Done | `npm run verify && npm run pack:firefox` in `aloha-player/` |
 | A6 | Aloha 1.1.0 — float-in-place playback engine (MSE-safe), PixelStyle chrome + sheets + wavy scrubber, popup/options/workbench restyle, rotation auto-open reliability, 3–20 s chrome timeout | Done | 108 tests / 6 files, lint 0/0, `releases/aloha-player-firefox-1.1.0.xpi` |
+| A7 | Aloha 1.1.1 — theater mode replaces the z-index backdrop (video could sit under it), stacking-context neutralising, chrome never auto-hides before the first tap, dash-based scrubber, narrow-phone control row | Done | 109 tests / 6 files, lint 0/0, `releases/aloha-player-firefox-1.1.1.xpi` |
 | B6 | VPN 1.0.3 — session-expiry hardening (403 no longer fatal, rotated-token guard), start-at-launch from top-level hydrate + protected-state guard, real guest relay tier with probing | Done | 59 tests / 14 files, lint 0/0, `releases/proton-vpn-firefox-1.0.3.xpi` |
 

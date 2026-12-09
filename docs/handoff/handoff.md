@@ -78,3 +78,18 @@ manifest or the VPN build.
   abrupt failure honestly. **59 tests / 14 files**, `web-ext lint` 0 errors / 0 notices,
   `releases/proton-vpn-firefox-1.0.3.xpi`.
 
+### 6b. Round 13b (2026-12-04) — Aloha 1.1.1 hotfix
+- **Why the video was invisible:** v1.1.0's page-level `#aloha-backdrop` painted above the
+  floated `<video>` whenever an ancestor created a stacking context (`isolation`,
+  `opacity < 1`, `clip-path`, z-index). Chrome rendered; the picture did not.
+- **Fix:** theater mode — hide every sibling along the video's ancestor chain plus the
+  document background, freeze scroll and restore everything on close. The backdrop element
+  is deleted. Ancestor neutralising now also clears isolation, mix-blend-mode, clip-path,
+  mask, opacity and z-index.
+- **Controls:** no auto-hide until the viewer toggles the chrome once; 10 s default
+  (3–30 s), restarted by bars/sheets/edges; paused and sheets never time out.
+- **Scrubber:** pathLength=100 + stroke-dasharray instead of an SVG clipPath; non-scaling
+  strokes. Narrow-phone control row no longer overflows (secondary chips go to the menu).
+- **Verification:** 109 tests / 6 files, `web-ext lint` 0 errors / 0 notices,
+  `releases/aloha-player-firefox-1.1.1.xpi`.
+
