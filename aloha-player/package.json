@@ -1,0 +1,36 @@
+{
+  "name": "aloha-player-firefox",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "author": "Alchemiisst",
+  "type": "module",
+  "description": "Aloha-style landscape media player with one-tap video and image downloads for Firefox (Android + desktop).",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5273",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node scripts/build-extension.mjs",
+    "build:preview": "vite build",
+    "lint:ext": "web-ext lint --source-dir dist-firefox",
+    "pack:firefox": "npm run build && web-ext build --source-dir dist-firefox --artifacts-dir web-ext-artifacts --overwrite-dest --filename aloha-player-firefox-1.0.0.xpi && mkdir -p releases && cp web-ext-artifacts/aloha-player-firefox-1.0.0.xpi releases/aloha-player-firefox-1.0.0.xpi",
+    "verify": "npm run typecheck && npm run test && npm run build && npm run lint:ext",
+    "icons": "python3 scripts/make-icons.py && python3 scripts/make-demo-images.py"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.3.1",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "web-ext": "^10.9.0"
+  }
+}

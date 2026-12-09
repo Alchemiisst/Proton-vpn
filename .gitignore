@@ -7,3 +7,5 @@ tmp/
 .env.local
 *.log
 .DS_Store
+dist-preview/
+dist-preview-*/

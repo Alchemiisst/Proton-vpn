@@ -1,0 +1,175 @@
+@import "../theme.css";
+
+body { width: 384px; }
+
+.popup {
+  display: flex;
+  flex-direction: column;
+  max-height: 588px;
+  background:
+    radial-gradient(120% 70% at 100% 0%, rgba(47, 227, 196, 0.09), transparent 60%),
+    radial-gradient(120% 80% at 0% 0%, rgba(124, 108, 246, 0.12), transparent 62%),
+    var(--bg);
+}
+
+.popup-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(6, 9, 17, 0.7);
+  backdrop-filter: blur(12px);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.popup-head .brand { flex: 1; }
+
+.icon-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.icon-btn:hover { background: var(--surface-2); }
+.icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.popup-body { padding: 12px 14px 6px; flex: 1; overflow-y: auto; }
+.popup-body::-webkit-scrollbar { width: 8px; }
+.popup-body::-webkit-scrollbar-thumb { background: #223050; border-radius: 8px; }
+
+.hero { display: flex; flex-direction: column; gap: 10px; }
+.hero-site { font-weight: 720; font-size: 13px; }
+.hero-title {
+  max-width: 250px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hero-actions { gap: 8px; }
+.hero-actions .btn { flex: 1; }
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-top-color: var(--accent);
+  animation: spin 700ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 2px 0;
+}
+.section-head h2 {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.media-list { display: flex; flex-direction: column; gap: 7px; }
+
+.media-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.media-row:hover { border-color: var(--line-strong); }
+
+.media-thumb {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  width: 58px;
+  height: 42px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0a1120;
+  cursor: pointer;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.media-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.media-info { flex: 1; min-width: 0; }
+.media-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.popup-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+  background: rgba(6, 9, 17, 0.8);
+}
+
+.link-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 4px 2px;
+  border-radius: 6px;
+}
+.link-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.link-btn .flip { transform: rotate(180deg); }
+
+.recent {
+  border-top: 1px solid var(--line);
+  padding: 10px 14px 14px;
+  max-height: 190px;
+  background: rgba(4, 7, 14, 0.6);
+}
+.recent ul { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.recent-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text); }
+.recent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.bad { color: var(--danger); }
