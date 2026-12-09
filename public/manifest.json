@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Proton VPN for Firefox",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Lightweight, fail-closed Firefox-native Proton VPN browser extension with Material 3 Expressive UI.",
   "icons": {
     "16": "icons/icon-16.png",

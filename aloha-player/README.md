@@ -131,7 +131,36 @@ Vite only serves the preview workbench.
 | `tests/geometry.test.ts` | fit maths, seek clamping, gesture deltas, the auto-open decision table |
 | `tests/settings.test.ts` | clamping, enum validation, template/folder sanitising, `__proto__` safety |
 | `tests/orientation.test.ts` | `screen.orientation` → `matchMedia` → viewport fallback chain, watcher debounce |
-| `tests/player.test.ts` | element adoption and exact restore, mirror fallback, gallery rendering, double-tap seek |
+| `tests/player.test.ts` | float and adopt engines, exact restore, ancestor neutralising, mirror fallback, gallery rendering, double-tap seek |
+
+## v1.1.0 — what changed
+
+The first release adopted (moved) the page's `<video>` into the overlay. That is what broke YouTube:
+moving an MSE-backed element away from its script context gave black video with audio, or audio with a
+frozen frame, and sometimes wedged the tab. v1.1.0 changes the default engine:
+
+- **Float in place (new default).** The site keeps its own element and its own decoder. The player
+  strips `transform`, `filter`, `perspective`, `contain` and `will-change` from the ancestors that trap
+  `position: fixed`, pins the element to the viewport with `!important` geometry, and puts transparent
+  chrome on top. Nothing is moved, nothing is re-created, audio never detaches, and the original inline
+  styles are restored byte-for-byte on close. "Move into player" is still available as an opt-in engine
+  for pages with broken layouts.
+- **PixelStyle chrome** (Material 3 Expressive): tonal top gradient, wavy sine scrubber with a morphing
+  thumb, pill controls, 28 dp bottom sheets for gallery and settings, shimmering card skeletons while a
+  thumbnail decodes, gradient-less tonal surfaces (no pure black), display face only for titles, tabular
+  numerals, and motion that honours `prefers-reduced-motion`.
+- **Auto-open actually fires on rotation.** Opening is now one decision function used by the rotation
+  watcher *and* every rescan, so a video that only appears after the device is already sideways still
+  opens by itself. Two late re-checks (0.9 s, 2.6 s) cover lazy players.
+- **Controls stay up.** The chrome timeout is configurable (3–20 s, default 6 s) and pausing keeps the
+  chrome up. Toasts are held much longer, so a "Saved to Downloads" message cannot vanish mid-read.
+- **Full-viewport overlay.** `inset: 0` on a fixed root plus a page-level blurred backdrop layer; no
+  black bands, no page peeking under the controls, no URL-bar overlap (safe-area insets included).
+- **Gesture truth.** Double-tap seeks relative to the tapped third, vertical drag is volume on the right
+  and a dimming veil on the left, swipe-down (140 px) closes, long-press is 2×, and every gesture has a
+  matching HUD/ripple.
+
+New options: playback engine, resume position, swipe-to-close, hold-to-boost, chrome timeout.
 
 ## Known limits
 

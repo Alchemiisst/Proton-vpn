@@ -162,7 +162,12 @@ if (typeof browser !== 'undefined') {
   }
 }
 
-// Hydrate persisted state immediately on Event Page boot
-void machine.hydrate().finally(() => {
-  proxyEngine.markHydrated();
-});
+// Hydrate persisted state immediately on Event Page boot, then run the same
+// start-at-launch auto-connect path. Firefox for Android does not always fire
+// runtime.onStartup, so without this the VPN would stay off until a manual tap.
+void machine
+  .hydrate()
+  .finally(() => {
+    proxyEngine.markHydrated();
+    void machine.handleBrowserStartup().catch(() => undefined);
+  });

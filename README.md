@@ -24,7 +24,7 @@ A Firefox-native Manifest V3 Proton VPN browser extension for **Desktop Firefox 
 ```bash
 npm install
 npm run verify        # tsc --noEmit + 36 Vitest tests + Vite/esbuild build + web-ext lint
-npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.2.xpi
+npm run pack:firefox  # builds dist-firefox/, web-ext-artifacts/, and releases/proton-vpn-firefox-1.0.3.xpi
 ```
 
 To regenerate the pinned NetShield static rulesets (committed so `npm run build` needs no network):
@@ -51,13 +51,13 @@ manifest, own `gecko.id`, own build output) and lives in [`aloha-player/`](aloha
   ±10 s double-tap, volume/brightness drags, lock, speed, PiP, framing).
 - One-tap saving of the video, its poster and every page image through `browser.downloads`, with
   templated, sanitised filenames.
-- `aloha-player/releases/aloha-player-firefox-1.0.0.xpi` · live workbench: `cd aloha-player && npm run dev` (port **5273**).
+- `aloha-player/releases/aloha-player-firefox-1.1.0.xpi` · live workbench: `cd aloha-player && npm run dev` (port **5273**).
 
 ## Install in Firefox
 
-Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.2.xpi`**
+Ready-to-install Firefox package: **`releases/proton-vpn-firefox-1.0.3.xpi`**
 
-- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.2.xpi` from file).
+- **Firefox Nightly (Desktop & Firefox Nightly for Android 142+)**: See [`docs/guides/firefox-nightly-install.md`](docs/guides/firefox-nightly-install.md) (set `xpinstall.signatures.required` to `false` in `about:config`, then install `releases/proton-vpn-firefox-1.0.3.xpi` from file).
 - **Desktop Firefox (Temporary Load)**: Open `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on...** -> select `dist-firefox/manifest.json`.
 - **Release Firefox / Release Firefox for Android (AMO Unlisted Signing)**:
 
@@ -77,6 +77,9 @@ npx web-ext sign \
 | `Connection issue: No available Proton VPN server matched your plan and filter settings` or an empty server list for a Free (`$0`) account | Proton's `/vpn/v2/logicals` response omits `Status` and may omit `Servers`/`domain` details per server; the extension previously treated "missing" as "offline", hiding every Free location | Fixed in v1.0.1: availability now mirrors Proton's own client (missing `Status` is not offline, `ServicesDown` bitmask respected, logical domain used when per-server hosts are absent), and an empty/truncated payload can no longer overwrite a good cache. |
 | `Free (0)` chip, or "No servers loaded yet" | Signed out, or the logicals request failed | Sign in with a free Proton account (`$0`), then use **Refresh servers**. The empty state now distinguishes "not loaded" from "filtered to nothing" and offers one-tap recovery. |
 | Built-in relay card keeps showing `Testing...` | The 5 s tunnel probe is still running | Wait for the result, then tap **Connect** again after starting the local service. |
+| VPN forgets the account after an hour or two of idle, or after a flaky connection | v1.0.2 treated **any** HTTP 403 (and any message containing "expired") from `auth/refresh` as a dead refresh token, so a captive portal, gateway block or Cloudflare challenge could wipe a valid session. It also let a slow in-flight refresh overwrite a newer rotated token | Fixed in v1.0.3: only Proton's `Code 10013` (or an explicit `invalid refresh token` in a 400) can end a session, the refresh result is rejected when a newer rotation already landed, and every other failure keeps the stored tokens and keeps retrying through the 15 s alarm. |
+| VPN is off after restarting Firefox / reopening it on Android | `runtime.onStartup` is not guaranteed on Firefox for Android, and the boot path only auto-connected when an account session existed | Fixed in v1.0.3: **Start on Browser Launch** is on by default, runs from the top-level hydrate as well as `onStartup`, resumes only if the previous session was actually protected (a manual Disconnect stays off), and covers the guest tier too. |
+| Guest mode showed a shield badge but never masked the IP | Guest mode only toggled local leak guards; `connect()` refused without a Proton session | Fixed in v1.0.3: **Use free (no account)** now probes the built-in zero-config relays (Orbot/Tor `9050`, Tor Browser `9150`, Cloudflare WARP proxy `40000`, SSH `-D 1080`), keeps the first one that actually carries traffic, and says so plainly when none is running instead of faking protection. Proton's own Free servers still require a Proton Free sign-in. |
 | Signed out every time Firefox is quit and reopened | The 20-minute access token lives only in `storage.session` (by design, so it is never written to disk), so a restart has to re-mint it from the saved refresh token. A transient offline boot or a 400/401 used to be treated as "signed out" | Fixed in v1.0.2: the refresh now sends Proton's exact contract (UID + refresh token), retries cold-boot failures (800 ms / 2.5 s), signs out **only** when Proton returns `Code 10013 Invalid refresh token`, keeps the saved session on any other failure, retries automatically every 15 s, and shows a "Restoring your Proton session..." screen instead of the sign-in screen while that happens. |
 
 ## Architecture & Legal Docs

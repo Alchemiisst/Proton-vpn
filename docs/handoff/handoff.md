@@ -58,3 +58,23 @@ manifest or the VPN build.
 - `web-ext` / Firefox MV3 `data_collection_permissions` requires `gecko.strict_min_version >= 140.0` and `gecko_android.strict_min_version >= 142.0`; enforced in `public/manifest.json`.
 - Preview-only Vite chunks (`index.html`, `preview-*.js`) are filtered out in `scripts/build-extension.mjs` so the shipped `.xpi` stays strictly extension-only.
 - Floating bottom nav in `PopupApp.tsx` uses `sticky bottom-3 mx-auto` instead of `fixed` so it stays cleanly inside both the Firefox popup viewport and the embedded desktop/Android preview frames.
+
+## 6. Round 13 (2026-12-04) — Aloha v1.1.0 + VPN v1.0.3
+- **Aloha Player 1.1.0** — playback engine rebuilt around *float in place* (default) so YouTube/MSE keeps
+  its own decoder: ancestors with `transform/filter/perspective/contain/will-change` are neutralised and
+  restored byte-for-byte, the element is pinned with `!important` viewport geometry, `muted` is never
+  forced back on (`muted` now defaults to `false`), and adoption stays available as an opt-in engine.
+  PixelStyle chrome throughout (tonal top gradient, wavy sine scrubber with morphing thumb, 28 dp sheets,
+  shimmer skeletons, tabular numerals, reduced-motion support), popup/options/workbench restyled, rotation
+  auto-open unified behind one decision function with late re-checks at 0.9 s and 2.6 s, chrome timeout
+  configurable 3–20 s (default 6 s). **108 tests / 6 files**, `web-ext lint` 0 errors / 0 notices,
+  `releases/aloha-player-firefox-1.1.0.xpi`.
+- **Proton VPN 1.0.3** — no unexpected sign-outs: the refresh rejection test no longer treats a bare 403
+  or an "expired" substring as fatal (only `Code 10013` / explicit 400 `invalid refresh token`), a slow
+  refresh can no longer clobber a newer rotated token, and the 15 s alarm keeps retrying. Start-at-launch
+  now runs from the top-level hydrate too (Firefox Android often skips `runtime.onStartup`), resumes only
+  when the last session was protected, and is covered by `bootAutoConnectStarted`. Guest tier: `connect()`
+  without an account walks the built-in relays, probes each one, keeps the first that answers and reports
+  abrupt failure honestly. **59 tests / 14 files**, `web-ext lint` 0 errors / 0 notices,
+  `releases/proton-vpn-firefox-1.0.3.xpi`.
+

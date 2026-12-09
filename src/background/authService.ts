@@ -17,6 +17,8 @@ export const SESSION_EXPIRED_KEY = 'proton_session_expired_v1';
 /** Proton's `AUTH_REFRESH_TOKEN_INVALID` error code. */
 export const AUTH_REFRESH_TOKEN_INVALID = 10013;
 // Cold-boot networks (especially Firefox for Android) need a little patience.
+// Deliberately short: a slow boot is worse than a fast retry via the 15 s alarm.
+// The alarm loop (RENEW_CREDENTIALS) carries the long-tail retries instead.
 const REFRESH_RETRY_DELAYS_MS = [800, 2500];
 const REFRESH_TIMEOUT_MS = 7_000;
 
@@ -83,13 +85,22 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Only a refresh token Proton explicitly rejects may end the session.
- * Transient gateway/rate-limit/network failures must never sign the user out.
+ *
+ * A bare HTTP status is not enough: captive portals, Cloudflare challenge pages,
+ * API gateways and VPN-blocking networks routinely answer 403/401 with HTML.
+ * v1.0.2 treated *any* 403 as a dead token, so a flaky network could silently
+ * wipe a perfectly good session — that is the "VPN forgot my account after a
+ * while" bug. Now the structured Proton error code decides, plus the exact
+ * invalid-token message on a 400. Everything else is retried and the stored
+ * refresh token is kept.
  */
 function isDefinitiveRefreshRejection(error: unknown): boolean {
   if (!(error instanceof ProtonApiError)) return false;
   if (error.code === AUTH_REFRESH_TOKEN_INVALID) return true;
-  if (/refresh token|invalid refresh|token.*expired/i.test(error.message)) return true;
-  return error.status === 403;
+  if (error.status === 400 && /invalid refresh|refresh token.*invalid/i.test(error.message)) {
+    return true;
+  }
+  return false;
 }
 
 function isRetryableRefreshError(error: unknown): boolean {
@@ -330,10 +341,19 @@ export async function refreshSession(fetchImpl?: typeof fetch): Promise<ProtonSe
           continue;
         }
 
-        // A concurrent sign-out must win over a late refresh result.
+        // A concurrent sign-out must win over a late refresh result, and a newer
+        // rotation must never be clobbered by this slower response (that would
+        // leave an already-rotated refresh token on disk, i.e. a dead session).
         const stillStored = await readSession();
         if (!stillStored?.uid || stillStored.uid !== current.uid) {
           return null;
+        }
+        if (
+          stillStored.refreshToken &&
+          stillStored.refreshToken !== current.refreshToken &&
+          (stillStored.savedAt ?? 0) > (current.savedAt ?? 0)
+        ) {
+          return stillStored;
         }
 
         const updated: ProtonSession = {

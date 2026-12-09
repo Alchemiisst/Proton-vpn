@@ -435,10 +435,13 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
       vpnState.settings.splitTunnel.rules.some((r) => r.domain === currentTabDomain),
   );
 
+  const isGuestTunnel = isGuest && vpnState.status === 'connected';
   const heroTitle = isGuest
-    ? vpnState.guestShieldActive
-      ? 'Guest Shield (no tunnel)'
-      : 'Guest Shield paused'
+    ? isGuestTunnel
+      ? 'Free protection active'
+      : vpnState.guestShieldActive
+        ? 'Guest shield on · no relay yet'
+        : 'Guest shield paused'
     : vpnState.status === 'connected'
       ? isRelayConnected
         ? 'Relay Active'
@@ -452,9 +455,11 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
             : 'Not protected';
 
   const heroSubtitle = isGuest
-    ? vpnState.guestShieldActive
-      ? 'Browser WebRTC and prefetch leak guards are active. Your IP address is not masked.'
-      : 'Local leak guards are paused and no VPN tunnel is active.'
+    ? isGuestTunnel && vpnState.activeTarget
+      ? `No account needed — all Firefox traffic is routed through ${vpnState.activeTarget.name} (${vpnState.activeTarget.proxyHost}:${vpnState.activeTarget.proxyPort}).`
+      : vpnState.guestShieldActive
+        ? 'No local relay answered yet. Start Orbot/Tor, Tor Browser, Cloudflare WARP (proxy mode) or an SSH SOCKS tunnel, then tap Connect.'
+        : 'Local leak guards are paused and no tunnel is active.'
     : vpnState.status === 'connected' && vpnState.activeTarget
       ? isRelayConnected
         ? `No-account tunnel via ${vpnState.activeTarget.name} (${vpnState.activeTarget.proxyHost}:${vpnState.activeTarget.proxyPort})`
@@ -625,7 +630,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                   }}
                 >
                   <UserRound size={14} />
-                  <span>Guest Shield</span>
+                  <span>Use free (no account)</span>
                 </button>
               </div>
             </div>
@@ -763,8 +768,8 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
         </main>
       ) : (
         <main className="flex flex-1 flex-col gap-3 px-4 pb-4">
-          {/* Permanent Amber Badge for Guest Mode Honesty (4.6) */}
-          {isGuest && (
+          {/* Honest guest label: relay tunnel vs. leak-guards-only (4.6) */}
+          {isGuest && !isGuestTunnel && (
             <div
               role="status"
               data-testid="guest-unencrypted-badge"
@@ -775,7 +780,7 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
               }}
             >
               <AlertTriangle size={15} className="shrink-0" />
-              <span>Not encrypted · IP not masked</span>
+              <span>No relay connected · IP not masked yet</span>
             </div>
           )}
 
@@ -1667,8 +1672,8 @@ export function PopupApp({ onOpenOptions }: PopupAppProps) {
                   {
                     key: 'autoConnect',
                     icon: Sparkles,
-                    title: 'Auto-Connect on Startup',
-                    desc: 'Reconnect automatically when Firefox starts.',
+                    title: 'Start on Browser Launch',
+                    desc: 'Reconnect to your last node the moment Firefox opens.',
                     checked: vpnState.settings.autoConnect,
                     disabled: false,
                     onChange: (v: boolean) => patchSettings({ autoConnect: v }),

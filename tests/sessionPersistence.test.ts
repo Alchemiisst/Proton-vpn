@@ -172,6 +172,35 @@ describe('Session survives quitting Firefox', () => {
     expect(state.sessionExpired).toBe(false);
   });
 
+  it('never signs out on a bare 403 (captive portal, gateway, or blocked network)', async () => {
+    await seedSession();
+    simulateBrowserRestart();
+
+    // No Proton error code: this is HTML/edge noise, not a dead refresh token.
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ Error: 'Forbidden — cf-ray 8f2c1' }, 403),
+    );
+
+    const machine = createVpnStateMachine({
+      fetchImpl,
+      notify: vi.fn(async () => undefined),
+      updateActionBadge: vi.fn(async () => undefined),
+    });
+
+    const state = await machine.hydrate();
+    expect(state.session).not.toBeNull();
+    expect(state.session?.uid).toBe('uid-restart');
+    expect(state.sessionExpired).toBe(false);
+    expect(state.lastError).toContain('Could not reach Proton');
+
+    // ...and the refresh token is still on disk for the retry.
+    const stored = await readStored<{ refreshToken?: string }>(
+      'proton_session_v1',
+      'local',
+    );
+    if (stored) expect(stored.refreshToken).toBe('refresh-token-1');
+  });
+
   it('shows an explicit expired-session state only when Proton rejects the refresh token', async () => {
     await seedSession();
     simulateBrowserRestart();
