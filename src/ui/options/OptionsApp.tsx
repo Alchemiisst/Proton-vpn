@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Trash2,
   Upload,
+  UserRound,
   Wifi,
 } from 'lucide-react';
 import {
@@ -1327,10 +1328,17 @@ export function OptionsApp() {
           },
           {
             icon: Layers,
-            title: 'Auto-Connect on Firefox Startup',
-            desc: 'Re-establishes your last Proton VPN node immediately when Firefox launches.',
+            title: 'Start on Browser Launch',
+            desc: 'Re-establishes your last Proton VPN node the moment Firefox launches — no tap needed. On Android this also fires when Firefox returns to the foreground.',
             checked: vpnState.settings.autoConnect,
             onChange: (autoConnect: boolean) => patchSettings({ autoConnect }),
+          },
+          {
+            icon: UserRound,
+            title: 'Free Guest Protection on Launch',
+            desc: 'Without an account, try the built-in no-account relays (Orbot/Tor, WARP, SSH SOCKS) at launch and keep the first one that answers.',
+            checked: vpnState.settings.autoConnectGuest,
+            onChange: (autoConnectGuest: boolean) => patchSettings({ autoConnectGuest }),
           },
         ].map((item) => (
           <div

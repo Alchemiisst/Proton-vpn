@@ -160,7 +160,10 @@ export interface VpnProfile {
 }
 
 export interface ExtensionSettings {
+  /** Reconnect on Firefox launch (and on Android, when the browser starts). */
   autoConnect: boolean;
+  /** Guest tier: try the built-in no-account relays on launch. */
+  autoConnectGuest: boolean;
   killSwitch: boolean;
   secureCore: boolean;
   webrtcProtection: boolean;
@@ -178,7 +181,8 @@ export interface ExtensionSettings {
 export const DEFAULT_ACCENT_COLOR = '#b9a6ff';
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
-  autoConnect: false,
+  autoConnect: true,
+  autoConnectGuest: true,
   killSwitch: true,
   secureCore: false,
   webrtcProtection: true,

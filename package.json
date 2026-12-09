@@ -1,6 +1,6 @@
 {
   "name": "proton-vpn-firefox",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "license": "GPL-3.0-only",
   "author": "Alchemiisst",
@@ -21,7 +21,7 @@
     "build:netshield": "node scripts/build-netshield.mjs",
     "build": "vite build && node scripts/build-extension.mjs",
     "lint:ext": "web-ext lint --source-dir dist-firefox",
-    "pack:firefox": "npm run build && web-ext build --source-dir dist-firefox --artifacts-dir web-ext-artifacts --overwrite-dest --filename proton-vpn-firefox-1.0.2.xpi && mkdir -p releases && cp web-ext-artifacts/proton-vpn-firefox-1.0.2.xpi releases/proton-vpn-firefox-1.0.2.xpi",
+    "pack:firefox": "npm run build && web-ext build --source-dir dist-firefox --artifacts-dir web-ext-artifacts --overwrite-dest --filename proton-vpn-firefox-1.0.3.xpi && mkdir -p releases && cp web-ext-artifacts/proton-vpn-firefox-1.0.3.xpi releases/proton-vpn-firefox-1.0.3.xpi",
     "verify": "npm run typecheck && npm run test && npm run build && npm run lint:ext"
   },
   "dependencies": {

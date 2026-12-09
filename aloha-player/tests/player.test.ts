@@ -8,7 +8,13 @@ const PAGE = 'https://site.test/watch';
 
 function settings(patch: Partial<AlohaSettings> = {}): AlohaSettings {
   // Autoplay is off so jsdom never has to implement HTMLMediaElement.play().
-  return { ...DEFAULT_SETTINGS, autoplay: false, showGestureHints: false, ...patch };
+  return {
+    ...DEFAULT_SETTINGS,
+    autoplay: false,
+    showGestureHints: false,
+    playbackMode: 'adopt',
+    ...patch,
+  };
 }
 
 function makeMedia(videoSrc = 'https://cdn.test/clip.mp4'): MediaRef[] {
@@ -63,6 +69,73 @@ function makePlayer(media: MediaRef[], patch: Partial<AlohaSettings> = {}) {
 beforeEach(() => {
   document.body.innerHTML = '';
   document.head.innerHTML = '';
+  // Overlay hosts live on <html>, so clearing <body> is not enough.
+  document
+    .querySelectorAll('#aloha-player-host, #aloha-backdrop')
+    .forEach((node) => node.remove());
+});
+
+describe('AlohaPlayer floating (default engine)', () => {
+  it('keeps the site element in place and pins it to the viewport', () => {
+    const { video } = buildPage();
+    const media = makeMedia();
+    const { player } = makePlayer(media, { playbackMode: 'float' });
+
+    player.open();
+    // The element must stay inside the page: moving it breaks MSE players.
+    expect(document.querySelector('#site-player video')).toBe(video);
+    expect(video.classList.contains('ap-floating')).toBe(true);
+    expect(video.style.getPropertyValue('position')).toBe('fixed');
+    expect(video.style.getPropertyValue('z-index')).toBe('2147483645');
+    expect(video.style.getPropertyValue('width')).toBe('100vw');
+    expect(video.hasAttribute('controls')).toBe(false);
+    player.close();
+    expect(video.classList.contains('ap-floating')).toBe(false);
+    expect(video.getAttribute('style')).toBe('width:640px');
+    expect(video.hasAttribute('controls')).toBe(true);
+  });
+
+  it('never mutes the site video when taking over', () => {
+    const { video } = buildPage();
+    video.muted = false;
+    const { player } = makePlayer(makeMedia(), { playbackMode: 'float', muted: true });
+    player.open();
+    expect(video.muted).toBe(false);
+    player.close();
+  });
+
+  it('neutralises transformed ancestors and restores every one', () => {
+    const wrapper = document.createElement('div');
+    wrapper.id = 'transformed';
+    wrapper.style.transform = 'translateY(4px)';
+    wrapper.style.filter = 'blur(1px)';
+    const inner = document.createElement('div');
+    inner.style.transform = 'scale(0.9)';
+    wrapper.appendChild(inner);
+    document.body.appendChild(wrapper);
+    const video = document.createElement('video');
+    video.setAttribute('src', 'https://cdn.test/clip.mp4');
+    video.dataset.alohaMedia = mediaId('video', 'https://cdn.test/clip.mp4');
+    inner.appendChild(video);
+
+    const { player } = makePlayer(makeMedia(), { playbackMode: 'float' });
+    player.open();
+    expect(wrapper.style.transform).toBe('none');
+    expect(wrapper.style.filter).toBe('none');
+    expect(wrapper.style.getPropertyPriority('transform')).toBe('important');
+    player.close();
+    expect(wrapper.getAttribute('style')).toContain('translateY(4px)');
+    expect(inner.getAttribute('style')).toContain('scale(0.9)');
+  });
+
+  it('removes its backdrop layer when the player closes', () => {
+    buildPage();
+    const { player } = makePlayer(makeMedia(), { playbackMode: 'float' });
+    player.open();
+    expect(document.getElementById('aloha-backdrop')).not.toBeNull();
+    player.close();
+    expect(document.getElementById('aloha-backdrop')).toBeNull();
+  });
 });
 
 describe('AlohaPlayer adoption', () => {

@@ -220,6 +220,13 @@ export function OptionsApp() {
               checked={settings.showGestureHints}
               onChange={(value) => update('showGestureHints', value)}
             />
+            <Segmented
+              label="Hide the controls after"
+              hint="Longer values are easier on a moving train; the player keeps them up while paused."
+              options={[3, 6, 10, 15, 20].map((value) => ({ label: `${value}s`, value }))}
+              value={settings.chromeTimeoutSeconds}
+              onChange={(value) => update('chromeTimeoutSeconds', value)}
+            />
           </Section>
 
           <Section
@@ -249,6 +256,18 @@ export function OptionsApp() {
               value={settings.doubleTapSeekSeconds}
               onChange={(value) => update('doubleTapSeekSeconds', value)}
             />
+            <Toggle
+              label="Swipe down to close"
+              hint="Drag down in the middle of the picture to return to the page."
+              checked={settings.swipeToClose}
+              onChange={(value) => update('swipeToClose', value)}
+            />
+            <Toggle
+              label="Hold for 2× speed"
+              hint="Press and hold the picture to fast-forward while you hold."
+              checked={settings.longPressBoost}
+              onChange={(value) => update('longPressBoost', value)}
+            />
           </Section>
 
           <Section
@@ -256,6 +275,22 @@ export function OptionsApp() {
             description="Applied when the player takes over a video."
             icon="video"
           >
+            <Segmented
+              label="Playback engine"
+              hint="Floating keeps the site's own video element alive — required for YouTube and other MSE players. Moving it is useful on pages with broken layouts."
+              options={[
+                { label: 'Float (recommended)', value: 'float' },
+                { label: 'Move into player', value: 'adopt' },
+              ]}
+              value={settings.playbackMode}
+              onChange={(value) => update('playbackMode', value)}
+            />
+            <Toggle
+              label="Resume where I stopped"
+              hint="Within this page visit, reopening the player returns to the last position."
+              checked={settings.resumePosition}
+              onChange={(value) => update('resumePosition', value)}
+            />
             <Toggle
               label="Play automatically"
               checked={settings.autoplay}

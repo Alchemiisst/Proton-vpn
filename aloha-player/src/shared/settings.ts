@@ -1,5 +1,7 @@
 export type FitMode = 'fit' | 'fill' | 'zoom';
 export type ThemeMode = 'dark' | 'midnight';
+/** `float` keeps the site's element mounted (best for YouTube/MSE); `adopt` moves it. */
+export type PlaybackMode = 'float' | 'adopt';
 
 export interface AlohaSettings {
   /** Enter the player automatically when the device rotates to landscape. */
@@ -33,6 +35,16 @@ export interface AlohaSettings {
   showGestureHints: boolean;
   /** Ignore images smaller than this on either edge. */
   minImagePx: number;
+  /** How long the controls stay on screen after the last touch. */
+  chromeTimeoutSeconds: number;
+  /** Keep the site's video element in place and float it — far more reliable on YouTube. */
+  playbackMode: PlaybackMode;
+  /** Remember where playback stopped for each source during this page visit. */
+  resumePosition: boolean;
+  /** Swipe down in the middle of the picture to close the player. */
+  swipeToClose: boolean;
+  /** Hold the picture to jump to 2x speed while held. */
+  longPressBoost: boolean;
   /** Subfolder inside the browser download directory. */
   downloadSubfolder: string;
   /** Filename template; supports {site} {name} {date} {index} {kind}. */
@@ -48,7 +60,7 @@ export const DEFAULT_SETTINGS: AlohaSettings = {
   fitMode: 'fit',
   autoplay: true,
   loop: false,
-  muted: true,
+  muted: false,
   defaultRate: 1,
   showDownloads: true,
   showImageDownloads: true,
@@ -57,6 +69,11 @@ export const DEFAULT_SETTINGS: AlohaSettings = {
   brightnessGesture: true,
   volumeGesture: true,
   showGestureHints: true,
+  chromeTimeoutSeconds: 6,
+  playbackMode: 'float',
+  resumePosition: true,
+  swipeToClose: true,
+  longPressBoost: true,
   minImagePx: 160,
   downloadSubfolder: 'Aloha Player',
   filenameTemplate: '{site}-{name}-{date}',
@@ -65,6 +82,7 @@ export const DEFAULT_SETTINGS: AlohaSettings = {
 
 const FIT_MODES: FitMode[] = ['fit', 'fill', 'zoom'];
 const THEMES: ThemeMode[] = ['dark', 'midnight'];
+const PLAYBACK_MODES: PlaybackMode[] = ['float', 'adopt'];
 export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -145,6 +163,15 @@ export function mergeSettings(raw: unknown): AlohaSettings {
     ),
     volumeGesture: clampBoolean(input.volumeGesture, DEFAULT_SETTINGS.volumeGesture),
     showGestureHints: clampBoolean(input.showGestureHints, DEFAULT_SETTINGS.showGestureHints),
+    chromeTimeoutSeconds: Math.round(
+      clampNumber(input.chromeTimeoutSeconds, 3, 20, DEFAULT_SETTINGS.chromeTimeoutSeconds),
+    ),
+    playbackMode: PLAYBACK_MODES.includes(input.playbackMode as PlaybackMode)
+      ? (input.playbackMode as PlaybackMode)
+      : DEFAULT_SETTINGS.playbackMode,
+    resumePosition: clampBoolean(input.resumePosition, DEFAULT_SETTINGS.resumePosition),
+    swipeToClose: clampBoolean(input.swipeToClose, DEFAULT_SETTINGS.swipeToClose),
+    longPressBoost: clampBoolean(input.longPressBoost, DEFAULT_SETTINGS.longPressBoost),
     minImagePx: Math.round(clampNumber(input.minImagePx, 64, 1024, DEFAULT_SETTINGS.minImagePx)),
     downloadSubfolder: sanitizeSubfolder(input.downloadSubfolder),
     filenameTemplate: sanitizeTemplate(input.filenameTemplate),

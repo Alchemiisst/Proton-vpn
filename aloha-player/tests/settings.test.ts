@@ -53,6 +53,22 @@ describe('mergeSettings', () => {
     expect(merged.loop).toBe(DEFAULT_SETTINGS.loop);
   });
 
+  it('ships PixelStyle defaults for the new playback controls', () => {
+    const merged = mergeSettings({});
+    expect(merged.playbackMode).toBe('float');
+    expect(merged.chromeTimeoutSeconds).toBe(6);
+    expect(merged.muted).toBe(false);
+    expect(merged.resumePosition).toBe(true);
+    expect(merged.swipeToClose).toBe(true);
+    expect(merged.longPressBoost).toBe(true);
+  });
+
+  it('clamps the chrome timeout and rejects unknown engines', () => {
+    expect(mergeSettings({ chromeTimeoutSeconds: 1 }).chromeTimeoutSeconds).toBe(3);
+    expect(mergeSettings({ chromeTimeoutSeconds: 90 }).chromeTimeoutSeconds).toBe(20);
+    expect(mergeSettings({ playbackMode: 'teleport' }).playbackMode).toBe('float');
+  });
+
   it('drops __proto__ pollution attempts', () => {
     const merged = mergeSettings(JSON.parse('{"__proto__": {"polluted": true}}'));
     expect((merged as unknown as { polluted?: boolean }).polluted).toBeUndefined();

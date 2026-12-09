@@ -3,6 +3,7 @@ import { getRemainingCooldownMs, recordServerSwitchCooldown } from '../shared/co
 import {
   buildRelayUnreachableHint,
   readRelayCredentialsMap,
+  readAllRelays,
   relayToProxyTarget,
   saveRelayCredentials,
   verifyMaskedIp,
@@ -187,6 +188,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   let status: VpnStatus = 'logged_out';
   let guestMode = false;
   let guestShieldActive = false;
+  /** Status written by the *previous* browser session, used by start-at-launch. */
+  let persistedStatus: VpnStatus | null = null;
   let activeTarget: ProxyTarget | null = null;
   let lastTarget: ProxyTarget | null = null;
   let relayCredentialsCache: Record<string, RelayCredentials> = {};
@@ -314,6 +317,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     ]);
 
     session = storedSession;
+    persistedStatus = storedState?.status ?? null;
     sessionExpired = storedSession ? false : Boolean(await readSessionExpiredNotice());
     proxyConflictWarning = conflict;
     settings = mergeSettings(storedState?.settings);
@@ -357,8 +361,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         }
       }
 
-      guestMode = false;
-      guestShieldActive = false;
+      guestMode = Boolean(storedState.guestMode);
+      guestShieldActive = guestMode;
       status = 'connected';
       activeTarget = relayTarget;
       connectedSince = storedState.connectedSince ?? Date.now();
@@ -488,7 +492,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         );
       }
     } else {
-      status = session ? 'error' : 'logged_out';
+      status = session || guestMode ? 'error' : 'logged_out';
     }
 
     await persist();
@@ -498,8 +502,11 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
   async function connect(options: { logicalId?: string; country?: string } = {}): Promise<VpnPublicState> {
     if (!session) {
+      // No account: the guest tier connects through whichever zero-config local
+      // relay is actually alive (Orbot > Tor Browser > WARP > SSH SOCKS).
+      if (guestMode) return ensureGuestProtection();
       status = 'logged_out';
-      lastError = 'Sign in with your Proton account before connecting.';
+      lastError = 'Sign in with your Proton account, or use the free guest shield.';
       await persist();
       return getPublicState();
     }
@@ -605,7 +612,7 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
   async function connectRelay(
     relay: RelayPreset,
     credentials?: RelayCredentials,
-    options: { skipProbe?: boolean } = {},
+    options: { skipProbe?: boolean; preserveGuest?: boolean } = {},
   ): Promise<VpnPublicState> {
     if (credentials) {
       relayCredentialsCache = await saveRelayCredentials(relay.id, credentials);
@@ -624,8 +631,13 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     }
 
     proxyConflictWarning = await detectProxyConflict();
-    guestMode = false;
-    guestShieldActive = false;
+    if (!options.preserveGuest) {
+      guestMode = false;
+      guestShieldActive = false;
+    } else {
+      guestMode = true;
+      guestShieldActive = true;
+    }
     activeTarget = target;
     lastTarget = target;
     connectedSince = Date.now();
@@ -656,7 +668,8 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
         activeTarget = null;
         connectedSince = null;
         wasProtectedBeforeError = false;
-        status = session ? 'disconnected' : 'logged_out';
+        if (options.preserveGuest) guestShieldActive = false;
+        status = session ? 'disconnected' : options.preserveGuest ? 'error' : 'logged_out';
         lastError = `${relay.name} is not reachable at ${target.proxyHost}:${target.proxyPort}. ${
           probe.hint ?? buildRelayUnreachableHint(target)
         }`.trim();
@@ -833,6 +846,47 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     return getPublicState();
   }
 
+  /**
+   * Guest tier: no Proton account, no API calls, no fake "shield" badge.
+   * We walk the built-in zero-configuration relays, probe each one, and keep the
+   * first that actually carries traffic. If none answer, we say so plainly
+   * instead of pretending the browser is protected.
+   */
+  async function ensureGuestProtection(): Promise<VpnPublicState> {
+    guestMode = true;
+    guestShieldActive = true;
+    activeTarget = null;
+    connectedSince = null;
+    lastError = null;
+    status = 'connecting';
+    await persist();
+    await syncVisuals();
+
+    let relays: RelayPreset[] = [];
+    try {
+      relays = (await readAllRelays()).filter((relay) => relay.builtIn && !relay.hasAuth);
+    } catch {
+      relays = [];
+    }
+
+    for (const relay of relays) {
+      const next = await connectRelay(relay, undefined, { preserveGuest: true });
+      if (next.status === 'connected') {
+            return next;
+      }
+    }
+
+    guestShieldActive = false;
+    status = 'error';
+    lastError =
+      'Free protection needs one local relay running: Orbot/Tor (127.0.0.1:9050), Tor Browser (9150), ' +
+      'Cloudflare WARP in proxy mode (40000), or an SSH SOCKS tunnel (1080). Start one and tap Connect again. ' +
+      'Proton\'s own free servers still need a Proton Free sign-in.';
+    await persist();
+    await syncVisuals();
+    return getPublicState();
+  }
+
   async function enterGuestMode(): Promise<VpnPublicState> {
     guestMode = true;
     guestShieldActive = true;
@@ -842,13 +896,21 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     lastError = null;
     await persist();
     await syncVisuals();
+    // Best effort: if a local relay is already running, protect right away.
+    // Never block the UI on it — the popup shows "connecting" while it probes.
+    if (settings.autoConnectGuest && deps.probeRelay) {
+      void ensureGuestProtection().catch(() => undefined);
+    }
     return getPublicState();
   }
 
   async function exitGuestMode(): Promise<VpnPublicState> {
+    if (activeTarget?.source === 'relay') {
+      await disconnect();
+    }
     guestMode = false;
     guestShieldActive = false;
-    status = 'logged_out';
+    status = session ? 'disconnected' : 'logged_out';
     lastError = null;
     await persist();
     await syncVisuals();
@@ -857,6 +919,9 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
 
   async function toggleGuestShield(enabled: boolean): Promise<VpnPublicState> {
     if (!guestMode) return getPublicState();
+    if (enabled && deps.probeRelay && activeTarget?.source !== 'relay') {
+      return ensureGuestProtection();
+    }
     guestShieldActive = enabled;
     await persist();
     await syncVisuals();
@@ -942,13 +1007,30 @@ export function createVpnStateMachine(deps: StateMachineDeps = {}) {
     }
   }
 
+  // One boot-time auto-connect per Event Page lifetime: onStartup and the
+  // top-level hydrate both fire on Android, and two racing connects would
+  // leave the browser pointed at a half-built target.
+  let bootAutoConnectStarted = false;
+
   async function handleBrowserStartup(): Promise<void> {
     await hydrate();
-    if (session && settings.autoConnect && status === 'disconnected') {
+    // Start-at-launch must not override a deliberate disconnect: only resume a
+    // session that was actually protected when Firefox last closed. This also
+    // keeps an event-page wake from silently reconnecting after a manual off.
+    const wantsResume = persistedStatus === 'connected' || persistedStatus === 'kill_switch';
+    if (bootAutoConnectStarted || !settings.autoConnect || !wantsResume) return;
+    if (status !== 'disconnected') return;
+    bootAutoConnectStarted = true;
+    if (session) {
+      // Start-at-launch: reconnect to the last node without waiting for a tap.
       await connect({
         logicalId: lastTarget?.logicalId,
         country: lastTarget?.exitCountry,
       });
+      return;
+    }
+    if (guestMode && settings.autoConnectGuest && deps.probeRelay) {
+      await ensureGuestProtection();
     }
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "aloha-player-firefox",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "GPL-3.0-only",
   "author": "Alchemiisst",
@@ -13,7 +13,7 @@
     "build": "node scripts/build-extension.mjs",
     "build:preview": "vite build",
     "lint:ext": "web-ext lint --source-dir dist-firefox",
-    "pack:firefox": "npm run build && web-ext build --source-dir dist-firefox --artifacts-dir web-ext-artifacts --overwrite-dest --filename aloha-player-firefox-1.0.0.xpi && mkdir -p releases && cp web-ext-artifacts/aloha-player-firefox-1.0.0.xpi releases/aloha-player-firefox-1.0.0.xpi",
+    "pack:firefox": "npm run build && web-ext build --source-dir dist-firefox --artifacts-dir web-ext-artifacts --overwrite-dest --filename aloha-player-firefox-1.1.0.xpi && mkdir -p releases && cp web-ext-artifacts/aloha-player-firefox-1.1.0.xpi releases/aloha-player-firefox-1.1.0.xpi",
     "verify": "npm run typecheck && npm run test && npm run build && npm run lint:ext",
     "icons": "python3 scripts/make-icons.py && python3 scripts/make-demo-images.py"
   },

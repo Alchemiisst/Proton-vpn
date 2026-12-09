@@ -45,6 +45,7 @@ async function main(): Promise<void> {
   let player: AlohaPlayer | null = null;
   let launcher: Launcher | null = null;
   let lastOpenAt = 0;
+  let landscape = readOrientation().landscape;
 
   const requestDownload = async (
     ref: MediaRef,
@@ -80,6 +81,8 @@ async function main(): Promise<void> {
         return detected.media;
       },
       onClose: () => {
+        // Only a user-initiated close should suppress the next auto-open.
+        dismissed = player?.wasDismissed() ?? false;
         launcher?.hide();
         refreshLauncher();
       },
@@ -101,6 +104,28 @@ async function main(): Promise<void> {
     openPlayer();
     // Give the overlay a frame to mount before revealing the sheet.
     window.setTimeout(() => player?.openGallerySheet(), 60);
+  };
+
+  /**
+   * Single place that decides "open the player now". Called from the rotation
+   * watcher *and* from every rescan, so a video that only appears after the
+   * device is already sideways (YouTube, lazy players) still opens by itself.
+   */
+  const maybeAutoOpen = (): void => {
+    if (Date.now() - lastOpenAt < 1500) return;
+    const decision = decideAutoEnter({
+      enabled: true,
+      autoLandscape: settings.autoLandscape,
+      androidOnly: settings.androidOnly,
+      isAndroid,
+      landscape,
+      hasVideo: detected.videos.length > 0,
+      nativeFullscreen: Boolean(document.fullscreenElement),
+      hideOnFullscreen: settings.hideOnFullscreen,
+      overlayOpen: Boolean(player?.isOpen()),
+      userDismissed: dismissed,
+    });
+    if (decision.enter) openPlayer();
   };
 
   const refreshLauncher = (): void => {
@@ -151,6 +176,7 @@ async function main(): Promise<void> {
     if (grew && !player?.isOpen() && lastOpenAt === 0) {
       launcher?.flashHint('Aloha Player found a video');
     }
+    maybeAutoOpen();
   };
 
   launcher = new Launcher({
@@ -165,24 +191,16 @@ async function main(): Promise<void> {
 
   // ------------------------------------------------------------ orientation
   const watcher = new OrientationWatcher((state) => {
-    if (!state.landscape) {
+    landscape = state.landscape;
+    if (!landscape) {
       // Returning to portrait re-arms the auto player for the next rotation.
       dismissed = false;
       return;
     }
-    const decision = decideAutoEnter({
-      enabled: true,
-      autoLandscape: settings.autoLandscape,
-      androidOnly: settings.androidOnly,
-      isAndroid,
-      landscape: state.landscape,
-      hasVideo: detected.videos.length > 0,
-      nativeFullscreen: Boolean(document.fullscreenElement),
-      hideOnFullscreen: settings.hideOnFullscreen,
-      overlayOpen: Boolean(player?.isOpen()),
-      userDismissed: dismissed,
-    });
-    if (decision.enter) openPlayer();
+    // The video may not be detected yet (YouTube creates it on tap): rescan
+    // first, and let maybeAutoOpen() decide with the fresh list.
+    rescan(true);
+    maybeAutoOpen();
   });
   watcher.start();
 
@@ -248,24 +266,18 @@ async function main(): Promise<void> {
 
   // Re-evaluate once the page settles (lazy posters / late streams).
   window.setTimeout(() => rescan(), 1200);
-  const initialOrientation = readOrientation();
-  if (initialOrientation.landscape) {
-    window.setTimeout(() => {
-      const decision = decideAutoEnter({
-        enabled: true,
-        autoLandscape: settings.autoLandscape,
-        androidOnly: settings.androidOnly,
-        isAndroid,
-        landscape: readOrientation().landscape,
-        hasVideo: detected.videos.length > 0,
-        nativeFullscreen: Boolean(document.fullscreenElement),
-        hideOnFullscreen: settings.hideOnFullscreen,
-        overlayOpen: Boolean(player?.isOpen()),
-        userDismissed: dismissed,
-      });
-      if (decision.enter) openPlayer();
-    }, 900);
-  }
+  // Late-media safety net: players that only create their <video> after the
+  // first tap would otherwise never trigger the landscape auto-open.
+  window.setTimeout(() => {
+    rescan(true);
+    landscape = readOrientation().landscape;
+    maybeAutoOpen();
+  }, 900);
+  window.setTimeout(() => {
+    rescan(true);
+    landscape = readOrientation().landscape;
+    maybeAutoOpen();
+  }, 2600);
 
   window.addEventListener('pagehide', () => {
     watcher.stop();

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveSession } from '../src/background/authService';
 import { createVpnStateMachine } from '../src/background/stateMachine';
 import { resetApiThrottles } from '../src/background/apiClient';
-import { clearMemoryFallback } from '../src/shared/storage';
+import { clearMemoryFallback, writeStored } from '../src/shared/storage';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -122,5 +122,103 @@ describe('VpnStateMachine lifecycle & fail-closed Kill Switch', () => {
     const exited = await machine.exitGuestMode();
     expect(exited.guestMode).toBe(false);
     expect(exited.guestShieldActive).toBe(false);
+  });
+
+  it('gives a guest a real tunnel through the first reachable local relay', async () => {
+    const probed: number[] = [];
+    const machine = createVpnStateMachine({
+      fetchImpl: vi.fn(async () => jsonResponse({ Error: 'Unauthorized' }, 401)),
+      notify: vi.fn(async () => undefined),
+      updateActionBadge: vi.fn(async () => undefined),
+      probeRelay: vi.fn(async (target) => {
+        probed.push(target.proxyPort);
+        // Orbot and Tor Browser are closed; WARP is running.
+        return target.proxyPort === 40000
+          ? { ok: true, latencyMs: 42, ip: '104.28.0.1' }
+          : { ok: false, latencyMs: 0, error: 'connection refused', hint: 'Start the daemon.' };
+      }),
+    });
+
+    await machine.hydrate();
+    await machine.updateSettings({ autoConnectGuest: false });
+    await machine.enterGuestMode();
+    const state = await machine.connect();
+
+    expect(probed).toEqual([9050, 9150, 40000]);
+    expect(state.status).toBe('connected');
+    expect(state.guestMode).toBe(true);
+    expect(state.guestShieldActive).toBe(true);
+    expect(state.activeTarget?.proxyPort).toBe(40000);
+    expect(state.session).toBeNull();
+  });
+
+  it('is honest when no guest relay is running instead of faking protection', async () => {
+    const machine = createVpnStateMachine({
+      fetchImpl: vi.fn(async () => jsonResponse({ Error: 'Unauthorized' }, 401)),
+      notify: vi.fn(async () => undefined),
+      updateActionBadge: vi.fn(async () => undefined),
+      probeRelay: vi.fn(async () => ({
+        ok: false,
+        latencyMs: 0,
+        error: 'connection refused',
+        hint: 'Start the daemon.',
+      })),
+    });
+
+    await machine.hydrate();
+    await machine.updateSettings({ autoConnectGuest: false });
+    await machine.enterGuestMode();
+    const state = await machine.connect();
+
+    expect(state.status).toBe('error');
+    expect(state.guestMode).toBe(true);
+    expect(state.guestShieldActive).toBe(false);
+    expect(state.activeTarget).toBeNull();
+    expect(state.lastError).toContain('Orbot');
+  });
+
+  it('starts the tunnel at browser launch only when it was protected last time', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('vpn/v2/logicals')) {
+        return jsonResponse({ StatusID: 'st', LogicalServers: [] });
+      }
+      return jsonResponse({ Error: 'Unauthorized' }, 401);
+    });
+
+    // 1. Last session ended with the user turning the VPN off: no auto-connect.
+    await writeStored('proton_vpn_state_v1', { status: 'disconnected' }, 'local');
+    const idle = createVpnStateMachine({
+      fetchImpl,
+      notify: vi.fn(async () => undefined),
+      updateActionBadge: vi.fn(async () => undefined),
+    });
+    await idle.handleBrowserStartup();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect((await idle.getPublicState()).status).toBe('logged_out');
+
+    // 2. Last session ended protected: the launch path dials out by itself.
+    await saveSession({
+      uid: 'uid-boot',
+      accessToken: 'access-boot',
+      refreshToken: 'refresh-boot',
+      username: 'pilot',
+      planName: 'Proton VPN Plus',
+      maxTier: 2,
+      savedAt: Date.now(),
+    });
+    await writeStored('proton_vpn_state_v1', { status: 'connected' }, 'local');
+    const booting = createVpnStateMachine({
+      fetchImpl,
+      notify: vi.fn(async () => undefined),
+      updateActionBadge: vi.fn(async () => undefined),
+    });
+    await booting.handleBrowserStartup();
+    const state = await booting.getPublicState();
+    expect(fetchImpl).toHaveBeenCalled();
+    // No server came back from the stub, so it lands on an explicit error — the
+    // point is that it tried, without a tap and without a signed-out state.
+    expect(state.session).not.toBeNull();
+    expect(state.status).not.toBe('logged_out');
   });
 });

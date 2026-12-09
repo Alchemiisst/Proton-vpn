@@ -17,7 +17,12 @@ import {
   hostLabel,
   type MediaRef,
 } from '../shared/media';
-import { DEFAULT_SETTINGS, PLAYBACK_RATES, type AlohaSettings, type FitMode } from '../shared/settings';
+import {
+  DEFAULT_SETTINGS,
+  PLAYBACK_RATES,
+  type AlohaSettings,
+  type FitMode,
+} from '../shared/settings';
 
 export interface PlayerOptions {
   settings: AlohaSettings;
@@ -40,15 +45,17 @@ interface UiRefs {
   rippleLeft: HTMLDivElement;
   rippleRight: HTMLDivElement;
   center: HTMLDivElement;
-  spinner: HTMLDivElement;
+  loader: HTMLDivElement;
   top: HTMLElement;
   bottom: HTMLElement;
   title: HTMLElement;
   subtitle: HTMLElement;
   galleryCount: HTMLElement;
   scrub: HTMLDivElement;
-  fill: HTMLDivElement;
-  buffer: HTMLDivElement;
+  waveTrack: SVGPathElement;
+  waveFill: SVGPathElement;
+  waveClip: SVGRectElement;
+  waveThumb: HTMLElement;
   timeNow: HTMLSpanElement;
   timeTotal: HTMLSpanElement;
   playBtn: HTMLButtonElement;
@@ -62,13 +69,19 @@ interface UiRefs {
   galleryHeadCount: HTMLElement;
   menuSheet: HTMLDivElement;
   menuBody: HTMLDivElement;
+  scrim: HTMLDivElement;
   toast: HTMLDivElement;
   lockedHint: HTMLDivElement;
   downloadBtn: HTMLButtonElement;
-  fullscreenBtn: HTMLButtonElement;
 }
 
-type GestureMode = 'none' | 'seek' | 'volume' | 'brightness';
+type GestureMode = 'none' | 'seek' | 'volume' | 'brightness' | 'dismiss' | 'pending';
+type AttachMode = 'float' | 'adopt' | 'mirror' | 'image' | null;
+
+const DEFAULT_CHROME_TIMEOUT_MS = 6000;
+const DOUBLE_TAP_MS = 320;
+const LONG_PRESS_MS = 520;
+const DISMISS_THRESHOLD_PX = 140;
 
 function escapeAttributeValue(value: string): string {
   const css = (globalThis as { CSS?: { escape?: (input: string) => string } }).CSS;
@@ -76,13 +89,27 @@ function escapeAttributeValue(value: string): string {
   return value.replace(/["\\\]]/g, (char) => `\\${char}`);
 }
 
-const CHROME_TIMEOUT_MS = 3600;
-const DOUBLE_TAP_MS = 320;
+/** Sine track for the expressive scrubber (viewBox is 100 x 14). */
+function wavePath(amplitude: number): string {
+  const mid = 7;
+  const segments = 20;
+  let d = `M 0 ${mid}`;
+  for (let index = 0; index < segments; index += 1) {
+    const x = index * 5;
+    const direction = index % 2 === 0 ? -1 : 1;
+    d += ` Q ${x + 2.5} ${mid + direction * amplitude} ${x + 5} ${mid}`;
+  }
+  return d;
+}
+
+/** Playback positions survive closing/reopening the overlay within the same page. */
+const resumePositions = new Map<string, number>();
 
 export class AlohaPlayer {
   private host: HTMLElement;
   private shadow: ShadowRoot;
   private ui!: UiRefs;
+  private backdrop: HTMLElement | null = null;
 
   private settings: AlohaSettings;
   private media: MediaRef[] = [];
@@ -91,30 +118,39 @@ export class AlohaPlayer {
   private pageTitle: string;
 
   private video: HTMLVideoElement | null = null;
+  private mode: AttachMode = null;
   private imageEl: HTMLImageElement | null = null;
-  private createdVideo = false;
-  private adopted:
-    | {
-        el: HTMLVideoElement;
-        parent: Node;
-        next: Node | null;
-        placeholder: Comment;
-        style: string;
-        controls: boolean | null;
-        muted: boolean;
-        volume: number;
-        rate: number;
-        loop: boolean;
-      }
-    | null = null;
+
+  private floatInfo: {
+    el: HTMLVideoElement;
+    style: string | null;
+    controls: boolean;
+    ancestors: Array<{ el: HTMLElement; style: string | null }>;
+  } | null = null;
+
+  private adopted: {
+    el: HTMLVideoElement;
+    parent: Node;
+    placeholder: Comment;
+    style: string;
+    controls: boolean;
+    muted: boolean;
+    volume: number;
+    rate: number;
+    loop: boolean;
+  } | null = null;
 
   private open_ = false;
   private locked = false;
   private dismissed = false;
+  private brightness = 1;
+  private fallbackDepth = 0;
 
   private chromeTimer: number | null = null;
   private toastTimer: number | null = null;
   private singleTapTimer: number | null = null;
+  private longPressTimer: number | null = null;
+  private boosting: { rate: number } | null = null;
   private lastTap: { at: number; x: number } = { at: 0, x: 0 };
 
   private gesture: {
@@ -126,6 +162,7 @@ export class AlohaPlayer {
     startFilter: number;
     moved: boolean;
     seekPreview: number;
+    dy: number;
   } = {
     mode: 'none',
     startX: 0,
@@ -135,23 +172,24 @@ export class AlohaPlayer {
     startFilter: 1,
     moved: false,
     seekPreview: 0,
+    dy: 0,
   };
 
-  private brightness = 1;
+  private options: PlayerOptions;
   private keyHandler: (event: KeyboardEvent) => void;
   private resizeHandler: () => void;
 
   constructor(options: PlayerOptions) {
+    this.options = options;
     this.settings = options.settings ?? { ...DEFAULT_SETTINGS };
     this.media = options.media ?? [];
     this.pageUrl = options.pageUrl;
     this.pageTitle = options.pageTitle ?? '';
-    this.options = options;
 
     this.host = document.createElement('div');
     this.host.id = 'aloha-player-host';
     this.host.style.cssText =
-      'position:fixed;inset:0;z-index:2147483646;display:block;pointer-events:none;';
+      'position:fixed;inset:0;z-index:2147483646;display:block;pointer-events:none;background:transparent;';
     this.shadow = this.host.attachShadow({ mode: 'open' });
     this.build();
 
@@ -165,8 +203,6 @@ export class AlohaPlayer {
     this.resizeHandler = () => this.syncLayout();
   }
 
-  private options: PlayerOptions;
-
   // ---------------------------------------------------------------- build
 
   private build(): void {
@@ -178,16 +214,23 @@ export class AlohaPlayer {
     root.className = 'ap-root';
     root.dataset.open = 'false';
     root.dataset.chrome = 'visible';
+    root.dataset.sheet = 'false';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Aloha Player');
-    setMarkup(root, `
+
+    setMarkup(
+      root,
+      `
       <div class="ap-stage">
         <div class="ap-poster" hidden></div>
-        <div class="ap-center" data-visible="false">${iconSvg('play', 34)}</div>
-        <div class="ap-spinner" data-visible="false"></div>
+        <div class="ap-center" data-visible="false">${iconSvg('play', 38)}</div>
+        <div class="ap-loader" data-visible="false"><span></span><span></span><span></span></div>
         <div class="ap-locked-hint" data-visible="false">Locked · tap the lock to unlock</div>
       </div>
+
+      <div class="ap-sheet-scrim" data-visible="false"></div>
       <div class="ap-veil"></div>
+
       <div class="ap-hud" data-visible="false">
         <span class="ap-hud-label">Volume</span>
         <div class="ap-hud-bar"><span></span></div>
@@ -209,15 +252,23 @@ export class AlohaPlayer {
       </header>
 
       <footer class="ap-bottom">
-        <div class="ap-times"><span data-ref="timeNow">0:00</span><span data-ref="timeTotal">--:--</span></div>
-        <div class="ap-scrub" data-ref="scrub" data-action="scrub" role="slider" aria-label="Seek" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <div class="ap-scrub-track">
-            <div class="ap-scrub-buffer"></div>
-            <div class="ap-scrub-fill"><div class="ap-scrub-knob"></div></div>
-          </div>
+        <div class="ap-wavewrap" data-ref="scrub" data-action="scrub" role="slider" aria-label="Seek" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <svg class="ap-wave" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
+            <path class="ap-wave-track" d="${wavePath(1)}"/>
+            <path class="ap-wave-fill" d="${wavePath(1.4)}" clip-path="url(#ap-wave-clip)"/>
+            <defs>
+              <clipPath id="ap-wave-clip"><rect x="0" y="0" width="0" height="14"/></clipPath>
+            </defs>
+          </svg>
+          <span class="ap-wave-thumb"></span>
         </div>
-        <div class="ap-row">
-          <button class="ap-btn" data-action="play" aria-label="Play or pause">${iconSvg('play')}</button>
+        <div class="ap-times">
+          <span data-ref="timeNow">0:00</span>
+          <span class="ap-time-hint" data-ref="timeHint"></span>
+          <span data-ref="timeTotal">--:--</span>
+        </div>
+        <div class="ap-controls">
+          <button class="ap-btn ap-play" data-action="play" aria-label="Play or pause">${iconSvg('play')}</button>
           <button class="ap-btn" data-action="mute" aria-label="Mute">${iconSvg('volume')}</button>
           <button class="ap-chip" data-action="rate" title="Playback speed">1×</button>
           <button class="ap-chip" data-action="fit" title="Framing">Fit</button>
@@ -231,9 +282,8 @@ export class AlohaPlayer {
       <section class="ap-sheet ap-gallery" data-ref="gallerySheet" data-open="false" aria-label="Gallery">
         <div class="ap-grabber"></div>
         <div class="ap-sheet-head">
-          <h2>Gallery</h2>
-          <small data-ref="galleryHeadCount">0 items</small>
-          <button class="ap-chip" data-action="download-all">${iconSvg('download', 16)} Save all</button>
+          <div class="ap-sheet-titles"><h2>Media</h2><small data-ref="galleryHeadCount">0 items</small></div>
+          <button class="ap-chip ap-chip-primary" data-action="download-all">${iconSvg('download', 16)} Save all</button>
           <button class="ap-btn" data-action="close-sheet" aria-label="Close gallery">${iconSvg('close', 18)}</button>
         </div>
         <div class="ap-sheet-body" data-ref="galleryBody"></div>
@@ -242,8 +292,7 @@ export class AlohaPlayer {
       <section class="ap-sheet" data-ref="menuSheet" data-open="false" aria-label="Player options">
         <div class="ap-grabber"></div>
         <div class="ap-sheet-head">
-          <h2>Player</h2>
-          <small>${this.escape(this.pageTitle || 'Aloha Player')}</small>
+          <div class="ap-sheet-titles"><h2>Player</h2><small>${this.escape(this.pageTitle || 'Aloha Player')}</small></div>
           <button class="ap-btn" data-action="close-sheet" aria-label="Close options">${iconSvg('close', 18)}</button>
         </div>
         <div class="ap-sheet-body" data-ref="menuBody"></div>
@@ -254,7 +303,8 @@ export class AlohaPlayer {
       </div>
 
       <div class="ap-toast" data-visible="false"></div>
-    `);
+    `,
+    );
 
     this.shadow.appendChild(root);
 
@@ -271,15 +321,17 @@ export class AlohaPlayer {
       rippleLeft: root.querySelector('.ap-ripple[data-side="left"]') as HTMLDivElement,
       rippleRight: root.querySelector('.ap-ripple[data-side="right"]') as HTMLDivElement,
       center: root.querySelector('.ap-center') as HTMLDivElement,
-      spinner: root.querySelector('.ap-spinner') as HTMLDivElement,
+      loader: root.querySelector('.ap-loader') as HTMLDivElement,
       top: root.querySelector('.ap-top') as HTMLElement,
       bottom: root.querySelector('.ap-bottom') as HTMLElement,
       title: root.querySelector('.ap-title strong') as HTMLElement,
       subtitle: root.querySelector('.ap-title span') as HTMLElement,
       galleryCount: q<HTMLElement>('galleryCount'),
       scrub: q<HTMLDivElement>('scrub'),
-      fill: root.querySelector('.ap-scrub-fill') as HTMLDivElement,
-      buffer: root.querySelector('.ap-scrub-buffer') as HTMLDivElement,
+      waveTrack: root.querySelector('.ap-wave-track') as SVGPathElement,
+      waveFill: root.querySelector('.ap-wave-fill') as SVGPathElement,
+      waveClip: root.querySelector('#ap-wave-clip rect') as SVGRectElement,
+      waveThumb: root.querySelector('.ap-wave-thumb') as HTMLElement,
       timeNow: q<HTMLSpanElement>('timeNow'),
       timeTotal: q<HTMLSpanElement>('timeTotal'),
       playBtn: root.querySelector('[data-action="play"]') as HTMLButtonElement,
@@ -293,15 +345,13 @@ export class AlohaPlayer {
       galleryHeadCount: q<HTMLElement>('galleryHeadCount'),
       menuSheet: q<HTMLDivElement>('menuSheet'),
       menuBody: q<HTMLDivElement>('menuBody'),
+      scrim: root.querySelector('.ap-sheet-scrim') as HTMLDivElement,
       toast: root.querySelector('.ap-toast') as HTMLDivElement,
       lockedHint: root.querySelector('.ap-locked-hint') as HTMLDivElement,
       downloadBtn: root.querySelector('[data-action="download"]') as HTMLButtonElement,
-      fullscreenBtn: root.querySelector('[data-action="fullscreen"]') as HTMLButtonElement,
     };
 
-    // Scrub is captured before the generic click handler sees it.
     this.ui.scrub.addEventListener('pointerdown', (event) => this.onScrubPointer(event));
-
     root.addEventListener('click', (event) => this.onClick(event));
     root.addEventListener('pointerdown', (event) => this.onPointerDown(event), { passive: true });
     root.addEventListener('pointermove', (event) => this.onPointerMove(event), { passive: true });
@@ -310,6 +360,7 @@ export class AlohaPlayer {
 
     this.applySettings();
     this.renderMediaList();
+    this.renderWave(0);
   }
 
   private escape(value: string): string {
@@ -351,7 +402,7 @@ export class AlohaPlayer {
     this.attachCurrent();
     this.showChrome();
     if (this.settings.showGestureHints) {
-      this.showToast('Tap to show controls · double-tap a side to skip · drag vertically for sound & brightness');
+      this.showToast('Tap for controls · double-tap a side to skip · drag up/down for sound and brightness');
     }
   }
 
@@ -359,10 +410,13 @@ export class AlohaPlayer {
     if (!this.open_) return;
     this.open_ = false;
     this.ui.root.dataset.open = 'false';
+    this.ui.root.dataset.sheet = 'false';
     this.ui.gallerySheet.dataset.open = 'false';
     this.ui.menuSheet.dataset.open = 'false';
+    this.ui.scrim.dataset.visible = 'false';
     this.host.style.pointerEvents = 'none';
     this.detachVideo();
+    this.removeBackdrop();
     document.removeEventListener('keydown', this.keyHandler, true);
     window.removeEventListener('resize', this.resizeHandler);
     window.removeEventListener('orientationchange', this.resizeHandler);
@@ -393,15 +447,10 @@ export class AlohaPlayer {
   updateMedia(media: MediaRef[]): void {
     const playing = this.current;
     this.media = media;
-    if (playing) {
-      const stillThere = media.find((item) => item.id === playing.id);
-      this.current = stillThere ?? this.pickInitial();
-    } else {
-      this.current = this.pickInitial();
-    }
+    this.current = playing
+      ? media.find((item) => item.id === playing.id) ?? this.pickInitial()
+      : this.pickInitial();
     this.renderMediaList();
-    this.renderGallery();
-    this.syncHeader();
   }
 
   setMediaAndPlay(ref: MediaRef): void {
@@ -417,22 +466,42 @@ export class AlohaPlayer {
   private applySettings(): void {
     this.ui.root.dataset.theme = this.settings.theme;
     this.ui.downloadBtn.hidden = !this.settings.showDownloads;
-    this.ui.muteBtn.hidden = false;
     this.ui.fitBtn.textContent = fitModeLabel(this.settings.fitMode);
     this.ui.rateBtn.textContent = `${this.settings.defaultRate}×`;
     this.syncLayout();
   }
 
-  private syncLayout(): void {
-    if (!this.video) return;
-    const rect = this.ui.stage.getBoundingClientRect();
-    const containerAspect = rect.height ? rect.width / rect.height : 16 / 9;
-    const mediaAspect = this.video.videoWidth && this.video.videoHeight
-      ? this.video.videoWidth / this.video.videoHeight
-      : containerAspect;
-    const { objectFit, scale } = fitModeStyle(this.settings.fitMode, mediaAspect, containerAspect);
-    this.video.style.objectFit = objectFit;
-    this.video.style.transform = `scale(${scale.toFixed(3)})`;
+  // ---------------------------------------------------------------- backdrop
+
+  private ensureBackdrop(poster?: string): void {
+    if (!this.backdrop) {
+      const backdrop = document.createElement('div');
+      backdrop.id = 'aloha-backdrop';
+      backdrop.style.cssText =
+        'position:fixed;inset:0;z-index:2147483644;background:#0d0812;pointer-events:none;' +
+        'opacity:0;transition:opacity 200ms ease;';
+      const blur = document.createElement('div');
+      blur.style.cssText =
+        'position:absolute;inset:-10%;background-size:cover;background-position:center;' +
+        'filter:blur(42px) saturate(1.25);opacity:.38;transform:scale(1.08);';
+      backdrop.appendChild(blur);
+      document.documentElement.appendChild(backdrop);
+      this.backdrop = backdrop;
+      requestAnimationFrame(() => {
+        if (this.backdrop) this.backdrop.style.opacity = '1';
+      });
+    }
+    const blur = this.backdrop.firstElementChild as HTMLElement | null;
+    if (blur) {
+      blur.style.backgroundImage = poster ? `url("${poster.replace(/"/g, '\\"')}")` : '';
+      blur.style.background =
+        poster ? `url("${poster.replace(/"/g, '\\"')}") center/cover` : 'none';
+    }
+  }
+
+  private removeBackdrop(): void {
+    this.backdrop?.remove();
+    this.backdrop = null;
   }
 
   // ---------------------------------------------------------------- media
@@ -447,51 +516,132 @@ export class AlohaPlayer {
   private attachCurrent(): void {
     const ref = this.current;
     this.detachVideo();
+    this.fallbackDepth = 0;
     if (!ref) {
       this.showToast('No playable media was found on this page.', 'error');
       return;
     }
     if (ref.kind === 'image') {
+      this.ensureBackdrop(ref.src);
       this.showImage(ref);
       return;
     }
     this.syncHeader();
 
     const pageVideo = this.pickVideoElement(ref);
-    const usePageElement =
-      pageVideo !== null &&
-      (ref.src.startsWith('blob:') ||
-        pageVideo.currentSrc === ref.src ||
-        pageVideo.getAttribute('src') === ref.src ||
-        Array.from(pageVideo.querySelectorAll('source')).some(
-          (source) => source.getAttribute('src') === ref.src,
-        ));
 
-    if (pageVideo && usePageElement) {
+    if (pageVideo && this.settings.playbackMode === 'adopt') {
       this.adoptVideo(pageVideo, ref);
-    } else {
-      this.createVideo(ref);
-      // Avoid two audio tracks: pause the page element while we mirror it.
-      document.querySelectorAll('video').forEach((el) => {
-        if (el !== this.video) el.pause();
-      });
+      return;
     }
+    if (pageVideo && this.floatVideo(pageVideo, ref)) {
+      return;
+    }
+    if (pageVideo) {
+      this.adoptVideo(pageVideo, ref);
+      return;
+    }
+    this.createVideo(ref);
+  }
+
+  /**
+   * Keeps the site's element mounted and floats it over the page.
+   * This is what makes YouTube/MSE players keep decoding — moving or re-creating
+   * the element is what produced the black picture with audio (and vice versa).
+   */
+  private floatVideo(el: HTMLVideoElement, ref: MediaRef): boolean {
+    if (el.getRootNode() !== document) return false;
+
+    const ancestors: Array<{ el: HTMLElement; style: string | null }> = [];
+    let node: HTMLElement | null = el.parentElement;
+    while (node && node !== document.documentElement) {
+      const computed = getComputedStyle(node) as CSSStyleDeclaration & { backdropFilter?: string };
+      const problematic =
+        (computed.transform && computed.transform !== 'none') ||
+        (computed.filter && computed.filter !== 'none') ||
+        (computed.perspective && computed.perspective !== 'none') ||
+        (computed.contain && computed.contain !== 'none' && computed.contain !== 'normal') ||
+        (computed.willChange && computed.willChange !== 'auto') ||
+        (computed.backdropFilter && computed.backdropFilter !== 'none');
+      if (problematic) {
+        ancestors.push({ el: node, style: node.getAttribute('style') });
+        node.style.setProperty('transform', 'none', 'important');
+        node.style.setProperty('filter', 'none', 'important');
+        node.style.setProperty('perspective', 'none', 'important');
+        node.style.setProperty('contain', 'none', 'important');
+        node.style.setProperty('will-change', 'auto', 'important');
+        node.style.setProperty('backdrop-filter', 'none', 'important');
+      }
+      node = node.parentElement;
+    }
+
+    this.floatInfo = {
+      el,
+      style: el.getAttribute('style'),
+      controls: el.hasAttribute('controls'),
+      ancestors,
+    };
+    this.mode = 'float';
+    this.video = el;
+
+    el.controls = false;
+    el.classList.add('ap-floating');
+    el.setAttribute('playsinline', '');
+    const fixed: Record<string, string> = {
+      position: 'fixed',
+      top: '0',
+      left: '0',
+      right: '0',
+      bottom: '0',
+      inset: '0',
+      width: '100vw',
+      height: '100vh',
+      'min-width': '0',
+      'min-height': '0',
+      'max-width': 'none',
+      'max-height': 'none',
+      margin: '0',
+      padding: '0',
+      border: '0',
+      'border-radius': '0',
+      'z-index': '2147483645',
+      'object-fit': 'contain',
+      'object-position': 'center',
+      transform: 'none',
+      'transform-origin': 'center',
+      filter: 'none',
+      opacity: '1',
+      visibility: 'visible',
+      display: 'block',
+      'background-color': '#0d0812',
+      'pointer-events': 'none',
+      'box-sizing': 'border-box',
+    };
+    for (const [property, value] of Object.entries(fixed)) {
+      el.style.setProperty(property, value, 'important');
+    }
+
+    this.ensureBackdrop(ref.poster);
+    this.bindVideo(el);
+    this.syncLayout();
+    this.resumeIfPossible(el, ref);
+    if (this.settings.autoplay && el.paused) void el.play().catch(() => undefined);
+    return true;
   }
 
   private adoptVideo(el: HTMLVideoElement, ref: MediaRef): void {
-    const placeholder = document.createComment('aloha-player-video-placeholder');
     const parent = el.parentNode;
     if (!parent) {
       this.createVideo(ref);
       return;
     }
+    const placeholder = document.createComment('aloha-player-video-placeholder');
     this.adopted = {
       el,
       parent,
-      next: el.nextSibling,
       placeholder,
       style: el.getAttribute('style') ?? '',
-      controls: el.hasAttribute('controls') ? true : false,
+      controls: el.hasAttribute('controls'),
       muted: el.muted,
       volume: el.volume,
       rate: el.playbackRate,
@@ -502,21 +652,21 @@ export class AlohaPlayer {
     el.classList.add('ap-video');
     el.removeAttribute('width');
     el.removeAttribute('height');
-    el.setAttribute('style', 'width:100%;height:100%;display:block;background:#000;object-fit:contain;transform:scale(1);');
+    el.setAttribute(
+      'style',
+      'width:100%;height:100%;display:block;background:#0d0812;object-fit:contain;transform:scale(1);',
+    );
     el.controls = false;
     el.setAttribute('playsinline', '');
-    el.muted = this.settings.muted;
-    el.loop = this.settings.loop;
-    if (Number.isFinite(el.duration)) {
-      el.playbackRate = this.settings.defaultRate;
-    }
 
+    this.mode = 'adopt';
+    this.ensureBackdrop(ref.poster);
     this.ui.stage.insertBefore(el, this.ui.center);
     this.video = el;
-    this.createdVideo = false;
     this.bindVideo(el);
-    if (this.settings.autoplay) void el.play().catch(() => undefined);
     this.syncLayout();
+    this.resumeIfPossible(el, ref);
+    if (this.settings.autoplay) void el.play().catch(() => undefined);
   }
 
   private createVideo(ref: MediaRef): void {
@@ -530,17 +680,67 @@ export class AlohaPlayer {
     video.loop = this.settings.loop;
     if (ref.poster) video.poster = ref.poster;
     video.style.objectFit = 'contain';
+
+    this.mode = 'mirror';
+    this.ensureBackdrop(ref.poster);
     this.ui.stage.insertBefore(video, this.ui.center);
     this.video = video;
-    this.createdVideo = true;
     this.bindVideo(video);
+
+    // Mirroring is only used when the URL is not already inside a page element.
+    // Never touch muted/volume: that is what muted the site's audio before.
+    document.querySelectorAll('video').forEach((element) => {
+      if (element !== video) element.pause();
+    });
+
     if (classifySource(ref.src) === 'hls') {
       this.showToast(
-        'This is an HLS playlist. Firefox needs the site player for it — switch back if playback stays black.',
+        'HLS playlist: the site player is usually needed. Switch back if this stays black.',
         'error',
       );
     }
     if (this.settings.autoplay) void video.play().catch(() => undefined);
+  }
+
+  private resumeIfPossible(el: HTMLVideoElement, ref: MediaRef): void {
+    if (!this.settings.resumePosition) return;
+    const saved = resumePositions.get(ref.src);
+    if (!saved || saved < 5) return;
+    const apply = () => {
+      if (Number.isFinite(el.duration) && saved < el.duration - 3) {
+        try {
+          el.currentTime = saved;
+        } catch {
+          /* seeking before metadata is fine to skip */
+        }
+      }
+    };
+    if (el.readyState >= 1) apply();
+    else el.addEventListener('loadedmetadata', apply, { once: true });
+  }
+
+  private rememberPosition(): void {
+    if (!this.settings.resumePosition) return;
+    const video = this.video;
+    const ref = this.current;
+    if (!video || !ref || !Number.isFinite(video.currentTime)) return;
+    if (video.currentTime > 5) resumePositions.set(ref.src, video.currentTime);
+  }
+
+  private restoreFloat(): void {
+    const info = this.floatInfo;
+    if (!info) return;
+    const { el } = info;
+    el.classList.remove('ap-floating');
+    if (info.style === null) el.removeAttribute('style');
+    else el.setAttribute('style', info.style);
+    if (info.controls) el.setAttribute('controls', '');
+    else el.removeAttribute('controls');
+    for (const ancestor of info.ancestors) {
+      if (ancestor.style === null) ancestor.el.removeAttribute('style');
+      else ancestor.el.setAttribute('style', ancestor.style);
+    }
+    this.floatInfo = null;
   }
 
   private detachVideo(): void {
@@ -553,39 +753,42 @@ export class AlohaPlayer {
         poster.style.backgroundImage = '';
       }
     }
+
     const video = this.video;
-    if (!video) {
-      this.resetChromeState();
-      return;
-    }
-    this.unbindVideo(video);
-    if (this.adopted && this.adopted.el === video) {
-      const info = this.adopted;
-      video.pause();
-      video.classList.remove('ap-video');
-      if (info.style) video.setAttribute('style', info.style);
-      else video.removeAttribute('style');
-      if (info.controls) video.setAttribute('controls', '');
-      else video.removeAttribute('controls');
-      video.muted = info.muted;
-      video.volume = info.volume;
-      video.playbackRate = info.rate;
-      video.loop = info.loop;
-      if (info.placeholder.parentNode) {
-        info.placeholder.parentNode.replaceChild(video, info.placeholder);
-      } else if (info.parent) {
-        info.parent.appendChild(video);
+    if (video) {
+      this.rememberPosition();
+      this.unbindVideo(video);
+      if (this.floatInfo && this.floatInfo.el === video) {
+        this.restoreFloat();
+      } else if (this.adopted && this.adopted.el === video) {
+        const info = this.adopted;
+        video.classList.remove('ap-video');
+        if (info.style) video.setAttribute('style', info.style);
+        else video.removeAttribute('style');
+        if (info.controls) video.setAttribute('controls', '');
+        else video.removeAttribute('controls');
+        video.muted = info.muted;
+        video.volume = info.volume;
+        video.playbackRate = info.rate;
+        video.loop = info.loop;
+        if (info.placeholder.parentNode) {
+          info.placeholder.parentNode.replaceChild(video, info.placeholder);
+        } else if (info.parent) {
+          info.parent.appendChild(video);
+        }
+        this.adopted = null;
+      } else if (this.mode === 'mirror') {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.remove();
       }
-      this.adopted = null;
-    } else if (this.createdVideo) {
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
-      video.remove();
     }
+
     this.video = null;
-    this.createdVideo = false;
+    this.mode = null;
     this.ui.veil.style.opacity = '0';
+    this.ui.root.style.opacity = '';
     this.resetChromeState();
   }
 
@@ -593,11 +796,10 @@ export class AlohaPlayer {
     this.ui.playBtn.disabled = false;
     this.ui.pipBtn.disabled = false;
     this.ui.center.dataset.visible = 'false';
-    this.ui.spinner.dataset.visible = 'false';
+    this.ui.loader.dataset.visible = 'false';
     this.ui.timeTotal.textContent = '--:--';
     this.ui.timeNow.textContent = '0:00';
-    this.ui.fill.style.width = '0%';
-    this.ui.buffer.style.width = '0%';
+    this.renderWave(0);
   }
 
   private showImage(ref: MediaRef): void {
@@ -612,15 +814,18 @@ export class AlohaPlayer {
     img.alt = ref.title ?? 'Image';
     img.style.objectFit = 'contain';
     img.style.position = 'relative';
-    img.style.zIndex = '1';
+    img.style.zIndex = '2';
+    this.mode = 'image';
     this.ui.stage.insertBefore(img, this.ui.center);
     this.ui.playBtn.disabled = true;
     this.ui.pipBtn.disabled = true;
     this.ui.center.dataset.visible = 'false';
-    this.ui.spinner.dataset.visible = 'false';
+    this.ui.loader.dataset.visible = 'false';
     this.ui.timeNow.textContent = '0:00';
     this.ui.timeTotal.textContent = `${ref.width ?? '?'}×${ref.height ?? '?'}`;
   }
+
+  // ---------------------------------------------------------------- bindings
 
   private bindVideo(video: HTMLVideoElement): void {
     video.addEventListener('play', this.onPlaybackState);
@@ -659,21 +864,32 @@ export class AlohaPlayer {
   private onPlaybackState = (): void => {
     const playing = this.video ? !this.video.paused : false;
     setIcon(this.ui.playBtn, iconSvg(playing ? 'pause' : 'play'));
-    setIcon(this.ui.center, iconSvg(playing ? 'pause' : 'play', 34));
+    setIcon(this.ui.center, iconSvg(playing ? 'pause' : 'play', 38));
     this.ui.center.dataset.visible = playing ? 'false' : 'true';
+    this.ui.root.dataset.playing = String(playing);
     if (!playing) this.showChrome(true);
   };
 
   private onEnded = (): void => {
-    setIcon(this.ui.center, iconSvg('replay', 34));
+    setIcon(this.ui.center, iconSvg('replay', 38));
     this.ui.center.dataset.visible = 'true';
     this.showChrome(true);
   };
 
   private onVideoError = (): void => {
-    this.ui.spinner.dataset.visible = 'false';
+    this.ui.loader.dataset.visible = 'false';
+    const alternatives = this.media.filter(
+      (item) => item.kind === 'video' && item.id !== this.current?.id,
+    );
+    if (this.fallbackDepth < 2 && alternatives.length > 0) {
+      const next = alternatives[this.fallbackDepth % alternatives.length];
+      this.fallbackDepth += 1;
+      this.showToast('That source refused to play — trying the next one.');
+      window.setTimeout(() => this.setMediaAndPlay(next), 220);
+      return;
+    }
     this.showToast(
-      'This stream could not be played directly. Go back and use the player candidate list to pick a different source.',
+      'This stream could not be played here. Use the gallery to pick another source, or go back to the site player.',
       'error',
     );
   };
@@ -683,7 +899,7 @@ export class AlohaPlayer {
     if (!video) return;
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
     const ratio = duration ? video.currentTime / duration : 0;
-    this.ui.fill.style.width = `${clampUnit(ratio) * 100}%`;
+    this.renderWave(ratio);
     this.ui.timeNow.textContent = formatTime(video.currentTime);
     this.ui.timeTotal.textContent = duration ? formatTime(duration) : '--:--';
     this.ui.scrub.setAttribute('aria-valuenow', String(Math.round(clampUnit(ratio) * 100)));
@@ -694,15 +910,16 @@ export class AlohaPlayer {
     const video = this.video;
     if (!video || !video.buffered.length || !Number.isFinite(video.duration) || !video.duration) return;
     const end = video.buffered.end(video.buffered.length - 1);
-    this.ui.buffer.style.width = `${clampUnit(end / video.duration) * 100}%`;
+    // Buffered ranges paint into the wave as a subtle brighter underlay.
+    this.ui.scrub.style.setProperty('--ap-buffer', String(clampUnit(end / video.duration)));
   };
 
   private onWaiting = (): void => {
-    this.ui.spinner.dataset.visible = 'true';
+    this.ui.loader.dataset.visible = 'true';
   };
 
   private onPlaying = (): void => {
-    this.ui.spinner.dataset.visible = 'false';
+    this.ui.loader.dataset.visible = 'false';
   };
 
   private onVolumeChange = (): void => {
@@ -717,14 +934,29 @@ export class AlohaPlayer {
     this.ui.rateBtn.textContent = `${Number(rate.toFixed(2))}×`;
   };
 
+  private renderWave(progress: number): void {
+    const ratio = clampUnit(progress);
+    const amplitude = 1.1 + 3.2 * Math.pow(Math.abs(ratio - 0.5) * 2, 2);
+    this.ui.waveFill.setAttribute('d', wavePath(amplitude));
+    this.ui.waveTrack.setAttribute('d', wavePath(1));
+    this.ui.waveClip.setAttribute('width', String(ratio * 100));
+    this.ui.waveThumb.style.left = `${(ratio * 100).toFixed(2)}%`;
+  }
+
   private togglePlay = (): void => {
     const video = this.video;
     if (!video) {
-      if (this.current?.kind === 'image') this.showToast('This item is an image — use the download button to save it.');
+      if (this.current?.kind === 'image') {
+        this.showToast('This item is an image — use the download button to save it.');
+      }
       return;
     }
     if (video.paused) {
-      void video.play().catch(() => this.showToast('Playback was blocked by the page.', 'error'));
+      void video.play().catch(() => {
+        // Autoplay policies: retry muted, like every other player does.
+        video.muted = true;
+        void video.play().catch(() => this.showToast('The page blocked playback.', 'error'));
+      });
     } else {
       video.pause();
     }
@@ -740,29 +972,41 @@ export class AlohaPlayer {
 
   // ---------------------------------------------------------------- chrome
 
+  private chromeTimeoutMs(): number {
+    const seconds = this.settings.chromeTimeoutSeconds;
+    return Number.isFinite(seconds) ? Math.round(seconds * 1000) : DEFAULT_CHROME_TIMEOUT_MS;
+  }
+
   private showChrome(keep = false): void {
     if (this.locked) return;
     this.ui.root.dataset.chrome = 'visible';
     if (this.chromeTimer) window.clearTimeout(this.chromeTimer);
-    const videoPlaying = this.video ? !this.video.paused : false;
-    if (!keep && videoPlaying) {
+    const playing = this.video ? !this.video.paused : false;
+    if (!keep && playing) {
       this.chromeTimer = window.setTimeout(() => {
-        if (!this.locked) this.ui.root.dataset.chrome = 'hidden';
-      }, CHROME_TIMEOUT_MS);
+        if (this.locked) return;
+        if (this.ui.gallerySheet.dataset.open === 'true' || this.ui.menuSheet.dataset.open === 'true') {
+          return;
+        }
+        this.ui.root.dataset.chrome = 'hidden';
+      }, this.chromeTimeoutMs());
     }
   }
 
   private toggleChrome(): void {
     if (this.locked) {
-      this.ui.lockedHint.dataset.visible = 'true';
-      window.setTimeout(() => {
-        this.ui.lockedHint.dataset.visible = 'false';
-      }, 1400);
+      this.pulseLockedHint();
       return;
     }
-    const current = this.ui.root.dataset.chrome;
-    if (current === 'hidden') this.showChrome();
+    if (this.ui.root.dataset.chrome === 'hidden') this.showChrome();
     else this.ui.root.dataset.chrome = 'hidden';
+  }
+
+  private pulseLockedHint(): void {
+    this.ui.lockedHint.dataset.visible = 'true';
+    window.setTimeout(() => {
+      this.ui.lockedHint.dataset.visible = 'false';
+    }, 1600);
   }
 
   private setLock(locked: boolean): void {
@@ -779,25 +1023,38 @@ export class AlohaPlayer {
 
   private syncHeader(): void {
     const ref = this.current;
-    const title = ref?.title || this.pageTitle || 'Aloha Player';
-    this.ui.title.textContent = title;
-    const parts: string[] = [];
-    parts.push(ref?.site || hostLabel(this.pageUrl));
+    this.ui.title.textContent = ref?.title || this.pageTitle || 'Aloha Player';
+    const parts: string[] = [ref?.site || hostLabel(this.pageUrl)];
     if (ref?.kind === 'video') {
       if (ref.width && ref.height) parts.push(`${ref.width}×${ref.height}`);
       if (ref.duration) parts.push(formatTime(ref.duration));
-      const plan = buildDownloadPlan(ref);
-      parts.push(plan.strategy === 'download' ? 'downloadable' : 'stream only');
+      parts.push(buildDownloadPlan(ref).strategy === 'download' ? 'downloadable' : 'stream only');
     } else if (ref?.kind === 'image' && ref.width && ref.height) {
-      parts.push(`${ref.width}×${ref.height}`);
-      parts.push('image');
+      parts.push(`${ref.width}×${ref.height}`, 'image');
     }
     this.ui.subtitle.textContent = parts.join(' · ');
     const total = this.media.length;
     this.ui.galleryCount.textContent = String(total);
     this.ui.galleryCount.hidden = total === 0;
-    this.ui.downloadBtn.disabled = !ref || buildDownloadPlan(ref).strategy === 'unsupported';
-    this.ui.downloadBtn.title = ref?.kind === 'video' ? 'Save this video' : 'Save this image';
+    const plan = ref ? buildDownloadPlan(ref) : null;
+    this.ui.downloadBtn.disabled = !ref || plan?.strategy === 'unsupported';
+    this.ui.downloadBtn.title =
+      ref?.kind === 'image' ? 'Save this image' : 'Save this video';
+
+    // Marquee only when the title genuinely overflows, like the design guide asks.
+    requestAnimationFrame(() => {
+      const strong = this.ui.title;
+      const overflow = strong.scrollWidth - strong.clientWidth;
+      const holder = strong.parentElement;
+      if (!holder) return;
+      if (overflow > 6) {
+        holder.dataset.marquee = 'true';
+        strong.style.setProperty('--ap-marquee', `-${overflow + 12}px`);
+        strong.style.setProperty('--ap-marquee-duration', `${Math.min(24, 6 + overflow / 14)}s`);
+      } else {
+        holder.dataset.marquee = 'false';
+      }
+    });
   }
 
   private renderMediaList(): void {
@@ -811,13 +1068,13 @@ export class AlohaPlayer {
     if (!this.media.length) {
       const empty = document.createElement('div');
       empty.className = 'ap-empty';
+      empty.innerHTML = '';
       empty.textContent =
-        'No media was detected on this page yet. Try pressing play on the site first — streams that only exist after playback are picked up on the next scan.';
+        'No media detected yet. Press play on the site once, then rescan — streams that only exist during playback are picked up on the next pass.';
       body.appendChild(empty);
       this.ui.galleryHeadCount.textContent = '0 items';
       return;
     }
-    // Videos first so "save all" never buries the main item.
     const ordered = [...this.media].sort((a, b) => {
       if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
       return (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0);
@@ -833,23 +1090,25 @@ export class AlohaPlayer {
       card.dataset.selected = String(ref.id === this.current?.id);
       card.dataset.id = ref.id;
 
-      if (ref.kind === 'image') {
+      const thumbSrc = ref.kind === 'image' ? ref.src : ref.poster;
+      if (thumbSrc) {
+        const holder = document.createElement('div');
+        holder.className = 'ap-card-media';
         const img = document.createElement('img');
         img.loading = 'lazy';
-        img.src = ref.src;
+        img.decoding = 'async';
+        img.src = thumbSrc;
         img.alt = ref.title ?? '';
         img.referrerPolicy = 'no-referrer';
-        card.appendChild(img);
-      } else if (ref.poster) {
-        const img = document.createElement('img');
-        img.loading = 'lazy';
-        img.src = ref.poster;
-        img.alt = '';
-        card.appendChild(img);
+        img.addEventListener('load', () => {
+          card.dataset.loaded = 'true';
+        });
+        holder.appendChild(img);
+        card.appendChild(holder);
       } else {
         const ph = document.createElement('div');
         ph.className = 'ap-card-ph';
-        setIcon(ph, iconSvg('video', 30));
+        setIcon(ph, iconSvg(ref.kind === 'video' ? 'video' : 'image', 28));
         card.appendChild(ph);
       }
 
@@ -861,13 +1120,14 @@ export class AlohaPlayer {
       const meta = document.createElement('div');
       meta.className = 'ap-card-meta';
       const left = document.createElement('span');
-      left.textContent = ref.kind === 'video'
-        ? ref.duration
-          ? formatTime(ref.duration)
-          : 'video'
-        : ref.width
-          ? `${ref.width}×${ref.height}`
-          : 'image';
+      left.textContent =
+        ref.kind === 'video'
+          ? ref.duration
+            ? formatTime(ref.duration)
+            : 'video'
+          : ref.width
+            ? `${ref.width}×${ref.height}`
+            : 'image';
       meta.appendChild(left);
       card.appendChild(meta);
 
@@ -880,7 +1140,6 @@ export class AlohaPlayer {
       const plan = buildDownloadPlan(ref);
       if (plan.strategy === 'unsupported') {
         save.disabled = true;
-        save.style.opacity = '0.45';
         save.title = plan.reason ?? 'Not downloadable';
       }
       save.addEventListener('click', (event) => {
@@ -896,9 +1155,7 @@ export class AlohaPlayer {
         card.dataset.selected = 'true';
         this.setMediaAndPlay(ref);
         this.closeSheets();
-        if (ref.kind === 'video') {
-          void this.video?.play().catch(() => undefined);
-        }
+        if (ref.kind === 'video') void this.video?.play().catch(() => undefined);
       });
 
       grid.appendChild(card);
@@ -910,17 +1167,16 @@ export class AlohaPlayer {
     const body = this.ui.menuBody;
     body.textContent = '';
 
-    const section = (title: string): HTMLElement => {
-      const heading = document.createElement('div');
-      heading.className = 'ap-menu-sub';
-      heading.style.padding = '8px 6px 4px';
-      heading.textContent = title;
-      body.appendChild(heading);
-      return heading;
+    const heading = (title: string): void => {
+      const el = document.createElement('div');
+      el.className = 'ap-menu-heading';
+      el.textContent = title;
+      body.appendChild(el);
     };
 
-    const row = (label: string, sub?: string): HTMLDivElement => {
-      const el = document.createElement('div');
+    const row = (label: string, sub?: string): HTMLButtonElement => {
+      const el = document.createElement('button');
+      el.type = 'button';
       el.className = 'ap-menu-row';
       const text = document.createElement('div');
       text.className = 'ap-menu-label';
@@ -936,10 +1192,9 @@ export class AlohaPlayer {
       return el;
     };
 
-    section('Playback speed');
+    heading('Playback speed');
     const rateRow = document.createElement('div');
     rateRow.className = 'ap-seg';
-    rateRow.style.marginBottom = '6px';
     for (const rate of PLAYBACK_RATES) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -954,10 +1209,9 @@ export class AlohaPlayer {
     }
     body.appendChild(rateRow);
 
-    section('Framing');
+    heading('Framing');
     const fitRow = document.createElement('div');
     fitRow.className = 'ap-seg';
-    fitRow.style.marginBottom = '6px';
     (['fit', 'fill', 'zoom'] as FitMode[]).forEach((mode) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -974,24 +1228,34 @@ export class AlohaPlayer {
     });
     body.appendChild(fitRow);
 
-    section('Options');
-    const loopRow = row('Loop video', this.video?.loop ? 'On' : 'Off');
-    loopRow.addEventListener('click', () => {
+    heading('Options');
+    row('Loop video', this.video?.loop ? 'On' : 'Off').addEventListener('click', () => {
       if (this.video) this.video.loop = !this.video.loop;
       this.renderMenu();
     });
-
-    const muteRow = row('Start muted', this.settings.muted ? 'On' : 'Off');
-    muteRow.addEventListener('click', () => {
+    row('Start muted', this.settings.muted ? 'On' : 'Off').addEventListener('click', () => {
       this.settings = { ...this.settings, muted: !this.settings.muted };
       if (this.video) this.video.muted = this.settings.muted;
       this.renderMenu();
     });
+    row('Picture-in-picture', 'Keep watching while you browse').addEventListener('click', () =>
+      this.togglePip(),
+    );
+    row(
+      'Playback engine',
+      this.settings.playbackMode === 'float'
+        ? 'Floating the site player (recommended)'
+        : 'Moving the video into the overlay',
+    ).addEventListener('click', () => {
+      this.settings = {
+        ...this.settings,
+        playbackMode: this.settings.playbackMode === 'float' ? 'adopt' : 'float',
+      };
+      this.attachCurrent();
+      this.renderMenu();
+    });
 
-    const pipRow = row('Picture-in-picture', 'Keep watching while you browse');
-    pipRow.addEventListener('click', () => this.togglePip());
-
-    section('This item');
+    heading('This item');
     const ref = this.current;
     const plan = ref ? buildDownloadPlan(ref) : null;
     const saveRow = row(
@@ -1004,40 +1268,30 @@ export class AlohaPlayer {
     });
 
     if (ref?.kind === 'video' && ref.poster) {
-      const posterRow = row('Save poster frame');
-      posterRow.addEventListener('click', () => {
+      row('Save poster frame').addEventListener('click', () => {
         void this.download({ ...ref, kind: 'image', src: ref.poster ?? '', id: `${ref.id}-poster` });
       });
     }
 
-    const openRow = row('Open source in a new tab');
-    openRow.addEventListener('click', () => {
-      if (!ref) return;
-      window.open(ref.src, '_blank', 'noopener');
+    row('Open source in a new tab').addEventListener('click', () => {
+      if (ref) window.open(ref.src, '_blank', 'noopener');
     });
-
-    const copyRow = row('Copy source link');
-    copyRow.addEventListener('click', () => {
+    row('Copy source link').addEventListener('click', () => {
       if (!ref) return;
       void navigator.clipboard
         ?.writeText(ref.src)
         .then(() => this.showToast('Link copied'))
         .catch(() => this.showToast('Clipboard is blocked on this page', 'error'));
     });
-
-    const scanRow = row('Rescan page for media');
-    scanRow.addEventListener('click', () => {
+    row('Rescan page for media').addEventListener('click', () => {
       void this.options.onRequestRefresh?.().then((list) => {
         this.updateMedia(list);
         this.showToast(`Found ${list.length} media item${list.length === 1 ? '' : 's'}`);
       });
     });
-
-    const optionsRow = row('Extension settings', 'Auto-open, theme, downloads');
-    optionsRow.addEventListener('click', () => {
+    row('Extension settings', 'Auto-open, theme, downloads').addEventListener('click', () => {
       window.open('options.html', '_blank', 'noopener');
     });
-
   }
 
   // ---------------------------------------------------------------- actions
@@ -1064,7 +1318,7 @@ export class AlohaPlayer {
         }
         break;
       case 'rate':
-        this.openMenu('speed');
+        this.openSheet('menu');
         break;
       case 'fit':
         this.cycleFit();
@@ -1088,12 +1342,10 @@ export class AlohaPlayer {
         void this.downloadAll();
         break;
       case 'menu':
-        this.openMenu();
+        this.openSheet('menu');
         break;
       case 'close-sheet':
         this.closeSheets();
-        break;
-      case 'scrub':
         break;
       default:
         break;
@@ -1111,11 +1363,8 @@ export class AlohaPlayer {
 
   private async toggleFullscreen(): Promise<void> {
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else {
-        await this.ui.stage.requestFullscreen();
-      }
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await this.ui.stage.requestFullscreen();
     } catch {
       this.showToast('This browser refused fullscreen for this page.', 'error');
     }
@@ -1125,36 +1374,52 @@ export class AlohaPlayer {
     const video = this.video;
     if (!video) return;
     try {
-      if (document.pictureInPictureElement) {
-        void document.exitPictureInPicture();
-      } else {
+      if (document.pictureInPictureElement) void document.exitPictureInPicture();
+      else
         void video.requestPictureInPicture().catch(() => {
           this.showToast('Picture-in-picture is not available for this video.', 'error');
         });
-      }
     } catch {
       this.showToast('Picture-in-picture is not available for this video.', 'error');
     }
   }
 
-  /** Public so the page launcher can jump straight into the media grid. */
-  openGallerySheet(): void {
-    this.renderGallery();
-    this.ui.menuSheet.dataset.open = 'false';
-    this.ui.gallerySheet.dataset.open = 'true';
-    this.showChrome(true);
+  private syncLayout(): void {
+    const video = this.video;
+    if (!video) return;
+    const rect = this.ui.stage.getBoundingClientRect();
+    const containerAspect = rect.height ? rect.width / rect.height : 16 / 9;
+    const mediaAspect =
+      video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : containerAspect;
+    const { objectFit, scale } = fitModeStyle(this.settings.fitMode, mediaAspect, containerAspect);
+    if (this.mode === 'float') {
+      video.style.setProperty('object-fit', objectFit, 'important');
+      video.style.setProperty('transform', `scale(${scale.toFixed(3)})`, 'important');
+    } else {
+      video.style.objectFit = objectFit;
+      video.style.transform = `scale(${scale.toFixed(3)})`;
+    }
   }
 
-  private openMenu(_focus?: string): void {
-    this.renderMenu();
-    this.ui.gallerySheet.dataset.open = 'false';
-    this.ui.menuSheet.dataset.open = 'true';
+  openGallerySheet(): void {
+    this.renderGallery();
+    this.openSheet('gallery');
+  }
+
+  private openSheet(which: 'gallery' | 'menu'): void {
+    if (which === 'menu') this.renderMenu();
+    this.ui.root.dataset.sheet = 'true';
+    this.ui.scrim.dataset.visible = 'true';
+    this.ui.gallerySheet.dataset.open = String(which === 'gallery');
+    this.ui.menuSheet.dataset.open = String(which === 'menu');
     this.showChrome(true);
   }
 
   private closeSheets(): void {
     this.ui.gallerySheet.dataset.open = 'false';
     this.ui.menuSheet.dataset.open = 'false';
+    this.ui.scrim.dataset.visible = 'false';
+    this.ui.root.dataset.sheet = 'false';
     this.showChrome();
   }
 
@@ -1171,17 +1436,12 @@ export class AlohaPlayer {
     }
     this.showToast('Saving…');
     const result = await this.options.onDownload(ref);
-    if (result.ok) {
-      this.showToast(`Saved ${result.filename ?? 'to your downloads'}`);
-    } else {
-      this.showToast(result.error ?? 'The download failed.', 'error');
-    }
+    if (result.ok) this.showToast(`Saved ${result.filename ?? 'to your downloads'}`);
+    else this.showToast(result.error ?? 'The download failed.', 'error');
   }
 
   private async downloadAll(): Promise<void> {
-    const downloadable = this.media.filter(
-      (ref) => buildDownloadPlan(ref).strategy === 'download',
-    );
+    const downloadable = this.media.filter((ref) => buildDownloadPlan(ref).strategy === 'download');
     if (!downloadable.length) {
       this.showToast('Nothing on this page can be saved directly.', 'error');
       return;
@@ -1192,7 +1452,6 @@ export class AlohaPlayer {
       const result = await this.options.onDownload(ref);
       if (result.ok) {
         ok += 1;
-        // Small gap keeps Firefox from folding them into one download prompt.
         await new Promise((resolve) => window.setTimeout(resolve, 220));
       }
     }
@@ -1205,9 +1464,12 @@ export class AlohaPlayer {
     toast.dataset.tone = tone;
     toast.dataset.visible = 'true';
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => {
-      toast.dataset.visible = 'false';
-    }, tone === 'error' ? 5200 : 2600);
+    this.toastTimer = window.setTimeout(
+      () => {
+        toast.dataset.visible = 'false';
+      },
+      tone === 'error' ? 4600 : 2200,
+    );
   }
 
   // ---------------------------------------------------------------- gestures
@@ -1222,7 +1484,7 @@ export class AlohaPlayer {
       if (!video || !Number.isFinite(video.duration) || !video.duration) return;
       const ratio = clampUnit((clientX - rect.left) / Math.max(1, rect.width));
       video.currentTime = ratio * video.duration;
-      this.ui.fill.style.width = `${ratio * 100}%`;
+      this.renderWave(ratio);
       this.ui.timeNow.textContent = formatTime(ratio * video.duration);
     };
     apply(event.clientX);
@@ -1241,7 +1503,7 @@ export class AlohaPlayer {
     if (target.closest('.ap-top, .ap-bottom, .ap-sheet, .ap-toast, .ap-hud')) return;
     if (this.locked) return;
     this.gesture = {
-      mode: 'none',
+      mode: 'pending',
       startX: event.clientX,
       startY: event.clientY,
       startTime: performance.now(),
@@ -1249,25 +1511,61 @@ export class AlohaPlayer {
       startFilter: this.brightness,
       moved: false,
       seekPreview: this.video?.currentTime ?? 0,
+      dy: 0,
     };
+
+    if (this.settings.longPressBoost && this.video && !this.video.paused) {
+      const clientX = event.clientX;
+      this.longPressTimer = window.setTimeout(() => {
+        this.longPressTimer = null;
+        if (this.gesture.moved || !this.video) return;
+        this.boosting = { rate: this.video.playbackRate };
+        this.video.playbackRate = 2;
+        this.showHud('2× speed', 1, 'speed');
+        void clientX;
+      }, LONG_PRESS_MS);
+    }
+  }
+
+  private clearLongPress(): void {
+    if (this.longPressTimer) {
+      window.clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+    }
+    if (this.boosting && this.video) {
+      this.video.playbackRate = this.boosting.rate;
+      this.boosting = null;
+      this.hideHud();
+    }
   }
 
   private onPointerMove(event: PointerEvent): void {
     if (this.locked) return;
     const gesture = this.gesture;
-    if (gesture.startTime === 0) return;
+    if (gesture.mode === 'none') return;
 
     const dx = event.clientX - gesture.startX;
     const dy = event.clientY - gesture.startY;
-    if (!gesture.moved && Math.hypot(dx, dy) < 12) return;
+    gesture.dy = dy;
+    if (!gesture.moved && Math.hypot(dx, dy) < 14) return;
     gesture.moved = true;
+    this.clearLongPress();
 
-    if (gesture.mode === 'none') {
-      if (this.settings.dragSeek && Math.abs(dx) > Math.abs(dy)) {
+    if (gesture.mode === 'pending') {
+      const width = window.innerWidth;
+      const middle = gesture.startX > width * 0.3 && gesture.startX < width * 0.7;
+      if (
+        this.settings.swipeToClose &&
+        middle &&
+        dy > 14 &&
+        Math.abs(dy) > Math.abs(dx) * 1.3 &&
+        gesture.startY < window.innerHeight * 0.55
+      ) {
+        gesture.mode = 'dismiss';
+      } else if (this.settings.dragSeek && Math.abs(dx) > Math.abs(dy)) {
         gesture.mode = 'seek';
         this.ui.root.dataset.dragging = 'seek';
       } else if (Math.abs(dy) >= Math.abs(dx)) {
-        const width = window.innerWidth;
         if (this.settings.brightnessGesture && gesture.startX < width * 0.34) {
           gesture.mode = 'brightness';
         } else if (this.settings.volumeGesture && gesture.startX > width * 0.66) {
@@ -1291,34 +1589,65 @@ export class AlohaPlayer {
       video.currentTime = target;
       this.onTimeUpdate();
       this.showHud(formatTime(target), duration ? clampUnit(target / duration) : 0, 'speed');
-    } else if (gesture.mode === 'volume') {
+      return;
+    }
+    if (gesture.mode === 'volume') {
       const video = this.video;
       if (!video) return;
       const delta = gestureVolumeDelta(gesture.startY, event.clientY, window.innerHeight);
       video.volume = clampUnit(gesture.startVolume + delta);
       video.muted = video.volume === 0;
       this.showHud(`Volume ${Math.round(video.volume * 100)}%`, video.volume, 'volume');
-    } else if (gesture.mode === 'brightness') {
+      return;
+    }
+    if (gesture.mode === 'brightness') {
       const delta = gestureVolumeDelta(gesture.startY, event.clientY, window.innerHeight);
       this.brightness = clampFilter(gesture.startFilter + delta);
-      // Screen brightness is not writable from an extension: dim with a veil instead.
       this.ui.veil.style.opacity = String(1 - this.brightness);
-      this.showHud(`Brightness ${Math.round(this.brightness * 100)}%`, clampUnit(this.brightness), 'sun');
+      this.showHud(
+        `Brightness ${Math.round(this.brightness * 100)}%`,
+        clampUnit(this.brightness),
+        'sun',
+      );
+      return;
+    }
+    if (gesture.mode === 'dismiss') {
+      const progress = Math.min(1, Math.max(0, dy / 320));
+      this.ui.root.style.opacity = String(1 - progress * 0.55);
+      if (this.video) {
+        const scale = fitModeStyle(this.settings.fitMode, 16 / 9, 16 / 9).scale;
+        this.video.style.setProperty(
+          'transform',
+          `translateY(${dy * 0.4}px) scale(${(scale * (1 - progress * 0.08)).toFixed(3)})`,
+          'important',
+        );
+      }
     }
   }
 
   private onPointerUp(event: PointerEvent): void {
+    this.clearLongPress();
     const gesture = this.gesture;
-    const wasMode = gesture.mode;
+    const mode = gesture.mode;
     const moved = gesture.moved;
-    this.gesture = { ...gesture, mode: 'none', startTime: 0, moved: false };
+    const dy = event.clientY - gesture.startY;
+    this.gesture = { ...gesture, mode: 'none', startTime: 0, moved: false, dy: 0 };
     this.ui.root.dataset.dragging = '';
     this.hideHud();
     if (this.locked) return;
 
-    if (!moved && wasMode === 'none') {
-      this.handleTap(event.clientX);
+    if (mode === 'dismiss') {
+      if (dy > DISMISS_THRESHOLD_PX) {
+        this.markDismissed();
+        this.close();
+        return;
+      }
+      this.ui.root.style.opacity = '';
+      this.syncLayout();
+      return;
     }
+
+    if (!moved) this.handleTap(event.clientX);
   }
 
   private handleTap(clientX: number): void {
@@ -1336,9 +1665,8 @@ export class AlohaPlayer {
         window.clearTimeout(this.singleTapTimer);
         this.singleTapTimer = null;
       }
-      if (side === 'mid') {
-        this.togglePlay();
-      } else {
+      if (side === 'mid') this.togglePlay();
+      else {
         const amount = this.settings.doubleTapSeekSeconds;
         const delta = side === 'left' ? -amount : amount;
         this.seekBy(delta);
@@ -1381,7 +1709,9 @@ export class AlohaPlayer {
   }
 
   private cancelGesture(): void {
-    this.gesture = { ...this.gesture, mode: 'none', startTime: 0, moved: false };
+    this.clearLongPress();
+    this.gesture = { ...this.gesture, mode: 'none', startTime: 0, moved: false, dy: 0 };
+    this.ui.root.style.opacity = '';
     this.hideHud();
   }
 
@@ -1390,7 +1720,10 @@ export class AlohaPlayer {
     if (event.target instanceof HTMLElement && /input|textarea/i.test(event.target.tagName)) return;
     switch (event.key) {
       case 'Escape':
-        if (this.ui.gallerySheet.dataset.open === 'true' || this.ui.menuSheet.dataset.open === 'true') {
+        if (
+          this.ui.gallerySheet.dataset.open === 'true' ||
+          this.ui.menuSheet.dataset.open === 'true'
+        ) {
           this.closeSheets();
         } else {
           this.markDismissed();
